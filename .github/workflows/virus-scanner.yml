@@ -1,0 +1,50 @@
+name: Free Antivirus Attachment Scanner
+
+on:
+  issues:
+    types: [opened, edited]
+  issue_comment:
+    types: [created, edited]
+
+permissions:
+  issues: write
+
+jobs:
+  scan-uploads:
+    runs-on: ubuntu-latest
+    # Skip bot comments to avoid loops
+    if: >-
+      !endsWith(github.actor, '[bot]') &&
+      !contains(github.event.comment.body || '', 'AnyFile Desk Antivirus')
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Quick check if post has any links or attachments
+        id: check
+        shell: python
+        env:
+          TARGET_BODY: ${{ github.event.comment.body || github.event.issue.body || '' }}
+        run: |
+          import os, re
+          body = os.environ.get("TARGET_BODY", "")
+          has_url = bool(re.search(r"https?://", body, re.IGNORECASE))
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"has_url={'true' if has_url else 'false'}\n")
+
+      - name: Install & update free ClamAV antivirus engine
+        if: steps.check.outputs.has_url == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clamav
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam --quiet || true
+
+      - name: Scan uploaded screenshots, videos & files
+        if: steps.check.outputs.has_url == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          TARGET_BODY: ${{ github.event.comment.body || github.event.issue.body || '' }}
+          TARGET_AUTHOR: ${{ github.event.comment.user.login || github.event.issue.user.login || '' }}
+        run: python3 scripts/scan_issue_attachments.py
