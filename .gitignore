@@ -1,0 +1,28 @@
+# Python & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# PyInstaller & Inno Setup build outputs
+build/
+dist/
+Output/
+*.log
+
+# Downloaded third-party binaries (fetched automatically by scripts/fetch_engines.ps1)
+vendor/bin/*.exe
+vendor/bin/*.dll
+vendor/bin/qpdf/
+
+# Local-only launch & release scratch files (kept private on your PC)
+MARKETING_KIT.md
+RELEASE_NOTES_*.md
+
+# IDE / OS junk
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

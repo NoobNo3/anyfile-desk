@@ -1,0 +1,295 @@
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import tempfile
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from src.config import unique_output_path
+from src.engines.base import CancelledError, ConversionResult, ProgressCallback
+from src.utils.binaries import find_ffmpeg, find_ffprobe
+from src.utils.subprocess_helper import no_window_kwargs, run_silent
+
+
+def probe_media(file_path: Path) -> dict:
+    """Read duration (seconds) and resolution using ffprobe silently."""
+    ffprobe = find_ffprobe()
+    info = {"duration": 0.0, "width": 0, "height": 0}
+    if not ffprobe:
+        return info
+
+    rc, out, _ = run_silent([
+        ffprobe, "-v", "error",
+        "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1",
+        str(file_path),
+    ])
+    if rc == 0 and out.strip():
+        try:
+            info["duration"] = float(out.strip())
+        except ValueError:
+            pass
+
+    rc2, out2, _ = run_silent([
+        ffprobe, "-v", "error",
+        "-select_streams", "v:0",
+        "-show_entries", "stream=width,height",
+        "-of", "csv=s=x:p=0",
+        str(file_path),
+    ])
+    if rc2 == 0 and "x" in out2.strip():
+        parts = out2.strip().splitlines()[0].split("x")
+        if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+            info["width"] = int(parts[0])
+            info["height"] = int(parts[1])
+
+    return info
+
+
+def _run_ffmpeg_with_progress(
+    ffmpeg: str,
+    args: list[str],
+    duration_sec: float,
+    progress_cb: ProgressCallback | None,
+    cancel_event: threading.Event | None,
+    pct_start: int = 0,
+    pct_span: int = 100,
+    label: str = "Processing...",
+) -> tuple[int, str]:
+    prog_file = Path(tempfile.gettempdir()) / f"afd_prog_{uuid.uuid4().hex}.txt"
+    cmd = [ffmpeg, "-y", "-loglevel", "error", "-progress", str(prog_file), *args]
+    kwargs = no_window_kwargs()
+
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        **kwargs,
+    )
+
+    try:
+        while proc.poll() is None:
+            if cancel_event and cancel_event.is_set():
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+                proc.wait(timeout=5)
+                raise CancelledError("Cancelled by user.")
+
+            if duration_sec > 0 and prog_file.exists():
+                try:
+                    txt = prog_file.read_text(encoding="utf-8", errors="ignore")
+                    matches = re.findall(r"out_time_us=(\d+)", txt)
+                    if matches:
+                        us = float(matches[-1])
+                        ratio = min(0.99, max(0.0, (us / 1_000_000.0) / duration_sec))
+                        pct = min(99, pct_start + int(ratio * pct_span))
+                        if progress_cb:
+                            progress_cb(pct, f"{label} ({pct}%)")
+                except OSError:
+                    pass
+            time.sleep(0.2)
+
+        _, stderr = proc.communicate()
+        return proc.returncode, stderr.strip()
+    finally:
+        try:
+            if prog_file.exists():
+                prog_file.unlink()
+        except OSError:
+            pass
+
+
+def process_video(
+    input_path: Path,
+    output_dir: Path,
+    options: dict,
+    progress_cb: ProgressCallback | None = None,
+    cancel_event: threading.Event | None = None,
+) -> ConversionResult:
+    ffmpeg = find_ffmpeg()
+    if not ffmpeg:
+        return ConversionResult(
+            False,
+            message="FFmpeg not found. Run scripts/fetch_engines.ps1 or reinstall AnyFile Desk.",
+        )
+
+    in_size = input_path.stat().st_size
+    info = probe_media(input_path)
+    duration = info["duration"]
+    mode = options.get("mode", "compress_size")
+
+    try:
+        if mode == "compress_size":
+            target_mb = float(options.get("target_mb", 10.0))
+            if target_mb <= 0:
+                return ConversionResult(False, message="Target size must be greater than 0 MB.")
+            if duration <= 0:
+                return ConversionResult(False, message="Could not read video duration for 2-pass target sizing.")
+
+            safe_mb = target_mb * 0.90
+            total_kbps = (safe_mb * 8192.0) / duration
+            ab = 64 if total_kbps < 450 else 96
+            vb = max(100, int(total_kbps - ab))
+
+            if vb >= 800:
+                vf = "scale=trunc(iw/2)*2:trunc(ih/2)*2"
+            elif vb >= 300:
+                vf = "scale=-2:'min(720,ih)'"
+            else:
+                vf = "scale=-2:'min(720,ih)',fps=15"
+
+            tag = f"{target_mb:g}mb"
+            out_path = unique_output_path(output_dir, input_path.stem, f"_under{tag}", ".mp4")
+            pass_log = str(Path(tempfile.gettempdir()) / f"afd_2pass_{uuid.uuid4().hex}")
+            null_sink = "NUL" if os.name == "nt" else "/dev/null"
+
+            try:
+                if progress_cb:
+                    progress_cb(2, "Pass 1 of 2 — Analyzing video...")
+                rc1, err1 = _run_ffmpeg_with_progress(
+                    ffmpeg,
+                    [
+                        "-i", str(input_path),
+                        "-vf", vf,
+                        "-c:v", "libx264", "-b:v", f"{vb}k",
+                        "-pass", "1", "-passlogfile", pass_log,
+                        "-an", "-f", "mp4", null_sink,
+                    ],
+                    duration, progress_cb, cancel_event, 0, 50, "Pass 1 of 2",
+                )
+                if rc1 != 0:
+                    return ConversionResult(False, message=f"FFmpeg Pass 1 failed: {err1 or rc1}")
+
+                if progress_cb:
+                    progress_cb(50, "Pass 2 of 2 — Encoding...")
+                rc2, err2 = _run_ffmpeg_with_progress(
+                    ffmpeg,
+                    [
+                        "-i", str(input_path),
+                        "-vf", vf,
+                        "-c:v", "libx264", "-b:v", f"{vb}k",
+                        "-pass", "2", "-passlogfile", pass_log,
+                        "-c:a", "aac", "-b:a", f"{ab}k",
+                        "-movflags", "+faststart",
+                        str(out_path),
+                    ],
+                    duration, progress_cb, cancel_event, 50, 50, "Pass 2 of 2",
+                )
+                if rc2 != 0 or not out_path.exists():
+                    return ConversionResult(False, message=f"FFmpeg Pass 2 failed: {err2 or rc2}")
+            finally:
+                for leftover in Path(tempfile.gettempdir()).glob(f"{Path(pass_log).name}*"):
+                    try:
+                        leftover.unlink()
+                    except OSError:
+                        pass
+
+        elif mode == "compress_res":
+            res = int(options.get("resolution", 720))
+            crf_map = {"high": "20", "balanced": "23", "small": "28"}
+            crf = crf_map.get(options.get("quality", "balanced"), "23")
+            out_path = unique_output_path(output_dir, input_path.stem, f"_{res}p", ".mp4")
+            rc, err = _run_ffmpeg_with_progress(
+                ffmpeg,
+                [
+                    "-i", str(input_path),
+                    "-vf", f"scale=-2:'min({res},ih)'",
+                    "-c:v", "libx264", "-crf", crf, "-preset", "medium",
+                    "-c:a", "aac", "-b:a", "128k",
+                    "-movflags", "+faststart",
+                    str(out_path),
+                ],
+                duration, progress_cb, cancel_event, 0, 100, f"Compressing to {res}p",
+            )
+            if rc != 0 or not out_path.exists():
+                return ConversionResult(False, message=f"FFmpeg compression failed: {err or rc}")
+
+        elif mode == "convert":
+            fmt = options.get("format", "mp4").lower()
+            out_path = unique_output_path(output_dir, input_path.stem, "_converted", f".{fmt}")
+
+            if fmt == "gif":
+                vf = "fps=12,scale='min(640,iw)':-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse"
+                args = ["-i", str(input_path), "-vf", vf, "-loop", "0", str(out_path)]
+            elif fmt == "webm":
+                args = [
+                    "-i", str(input_path),
+                    "-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0",
+                    "-c:a", "libopus", "-b:a", "128k",
+                    str(out_path),
+                ]
+            elif fmt == "avi":
+                args = [
+                    "-i", str(input_path),
+                    "-c:v", "mpeg4", "-q:v", "4",
+                    "-c:a", "libmp3lame", "-q:a", "2",
+                    str(out_path),
+                ]
+            else:
+                # mp4, mkv, mov
+                args = [
+                    "-i", str(input_path),
+                    "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                    "-c:v", "libx264", "-crf", "22",
+                    "-c:a", "aac", "-b:a", "160k",
+                ]
+                if fmt in ("mp4", "mov"):
+                    args.extend(["-movflags", "+faststart"])
+                args.append(str(out_path))
+
+            rc, err = _run_ffmpeg_with_progress(
+                ffmpeg, args, duration, progress_cb, cancel_event, 0, 100, f"Converting to {fmt.upper()}",
+            )
+            if rc != 0 or not out_path.exists():
+                return ConversionResult(False, message=f"FFmpeg conversion failed: {err or rc}")
+
+        elif mode == "extract_audio":
+            fmt = options.get("audio_format", "mp3").lower()
+            out_path = unique_output_path(output_dir, input_path.stem, "", f".{fmt}")
+            if fmt == "mp3":
+                args = ["-i", str(input_path), "-vn", "-c:a", "libmp3lame", "-q:a", "2", str(out_path)]
+            elif fmt == "m4a":
+                # Try fast lossless copy first; fall back to AAC re-encode if codec is incompatible
+                rc_copy, _ = _run_ffmpeg_with_progress(
+                    ffmpeg,
+                    ["-i", str(input_path), "-vn", "-c:a", "copy", str(out_path)],
+                    duration, progress_cb, cancel_event, 0, 100, "Extracting M4A",
+                )
+                if rc_copy == 0 and out_path.exists() and out_path.stat().st_size > 0:
+                    if progress_cb:
+                        progress_cb(100, "Done!")
+                    return ConversionResult(
+                        True, [out_path], "Audio extracted cleanly.", in_size, out_path.stat().st_size
+                    )
+                args = ["-i", str(input_path), "-vn", "-c:a", "aac", "-b:a", "192k", str(out_path)]
+            elif fmt == "wav":
+                args = ["-i", str(input_path), "-vn", "-c:a", "pcm_s16le", str(out_path)]
+            elif fmt == "flac":
+                args = ["-i", str(input_path), "-vn", "-c:a", "flac", str(out_path)]
+            else:
+                args = ["-i", str(input_path), "-vn", "-c:a", "libvorbis", "-q:a", "5", str(out_path)]
+
+            rc, err = _run_ffmpeg_with_progress(
+                ffmpeg, args, duration, progress_cb, cancel_event, 0, 100, f"Extracting {fmt.upper()}",
+            )
+            if rc != 0 or not out_path.exists():
+                return ConversionResult(False, message=f"Audio extraction failed: {err or rc}")
+
+        else:
+            return ConversionResult(False, message=f"Unknown video mode: {mode}")
+
+        if progress_cb:
+            progress_cb(100, "Done!")
+        return ConversionResult(True, [out_path], "Completed successfully.", in_size, out_path.stat().st_size)
+
+    except CancelledError:
+        return ConversionResult(False, message="Cancelled by user.")
