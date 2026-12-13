@@ -18,7 +18,7 @@ jobs:
       !contains(github.event.comment.body || '', 'AnyFile Desk Antivirus')
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Quick check if post has any links or attachments
         id: check
