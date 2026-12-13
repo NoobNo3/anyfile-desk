@@ -26,3 +26,6 @@ RELEASE_NOTES_*.md
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local Visual QA screenshots
+qa_artifacts/

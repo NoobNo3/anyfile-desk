@@ -1,0 +1,67 @@
+name: Free AI Visual Tester & Auto-Fixer Bot
+
+on:
+  # Runs automatically every 24 hours (8:30 AM IST / 03:00 UTC)
+  schedule:
+    - cron: "0 3 * * *"
+  # Runs automatically whenever you upload/merge a code update to main
+  push:
+    branches: [ "main" ]
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "assets/**"
+      - "requirements.txt"
+  # Lets you click "Run workflow" manually anytime
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: ai-visual-qa-bot
+  cancel-in-progress: false
+
+jobs:
+  visual-qa-and-heal:
+    runs-on: windows-latest
+    # Avoid infinite loop when the bot's own fix PR is merged
+    if: "!startsWith(github.event.head_commit.message || '', 'Auto-QA Fix:')"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install AnyFile Desk dependencies
+        run: |
+          python -m pip install --upgrade pip --quiet
+          pip install -r requirements.txt --quiet
+
+      - name: Fetch FFmpeg and qpdf engines for full media QA
+        shell: pwsh
+        run: ./scripts/fetch_engines.ps1
+
+      - name: Run AI Visual Tester & Auto-Fixer Bot
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ENABLE_AUTO_HEAL: "true"
+        run: python scripts/ai_visual_qa_bot.py
+
+      - name: Upload Visual QA Screenshots & Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-screenshots-and-report
+          path: qa_artifacts/
+          retention-days: 7
