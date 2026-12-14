@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
-"""Capture crisp UI screenshots of AnyFile Desk and embed them in README.md."""
+"""Hang-proof UI screenshot capturer for AnyFile Desk README.md."""
 
 from __future__ import annotations
 
 import hashlib
 import importlib
 import inspect
+import os
 import re
 import sys
+import threading
 import time
 from pathlib import Path
+
+# Force offscreen Qt rendering on headless CI runners so it never hangs on GUI locks
+if os.environ.get("CI") or os.environ.get("GITHUB_ACTIONS"):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCREENSHOTS_DIR = REPO_ROOT / "assets" / "screenshots"
@@ -18,6 +24,11 @@ README_PATH = REPO_ROOT / "README.md"
 for p in (str(REPO_ROOT), str(REPO_ROOT / "src")):
     if p not in sys.path:
         sys.path.insert(0, p)
+
+
+def _watchdog_timeout() -> None:
+    print("[error] Screenshot capture exceeded 90s safety limit; exiting cleanly.", flush=True)
+    os._exit(1)
 
 
 def slugify(label: str, fallback: str) -> str:
@@ -65,7 +76,21 @@ def find_main_window_class(qt_widgets):
     return None
 
 
-def pump_events(app, ms: int = 350) -> None:
+def disable_blocking_dialogs(qt_widgets) -> None:
+    """Prevent any modal popup from freezing headless screenshot capture."""
+    qt_widgets.QDialog.exec = lambda self, *a, **kw: 0
+    qt_widgets.QMessageBox.exec = lambda self, *a, **kw: qt_widgets.QMessageBox.Ok
+    qt_widgets.QMessageBox.information = staticmethod(lambda *a, **kw: qt_widgets.QMessageBox.Ok)
+    qt_widgets.QMessageBox.warning = staticmethod(lambda *a, **kw: qt_widgets.QMessageBox.Ok)
+    qt_widgets.QMessageBox.critical = staticmethod(lambda *a, **kw: qt_widgets.QMessageBox.Ok)
+    qt_widgets.QMessageBox.question = staticmethod(lambda *a, **kw: qt_widgets.QMessageBox.No)
+    qt_widgets.QFileDialog.getOpenFileName = staticmethod(lambda *a, **kw: ("", ""))
+    qt_widgets.QFileDialog.getOpenFileNames = staticmethod(lambda *a, **kw: ([], ""))
+    qt_widgets.QFileDialog.getSaveFileName = staticmethod(lambda *a, **kw: ("", ""))
+    qt_widgets.QFileDialog.getExistingDirectory = staticmethod(lambda *a, **kw: "")
+
+
+def pump_events(app, ms: int = 250) -> None:
     end = time.monotonic() + (ms / 1000.0)
     while time.monotonic() < end:
         app.processEvents()
@@ -75,8 +100,11 @@ def pump_events(app, ms: int = 350) -> None:
 def capture_views() -> list[tuple[str, str]]:
     from PySide6 import QtCore, QtWidgets
 
+    print("[info] Starting Qt offscreen screenshot capture...", flush=True)
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
+    disable_blocking_dialogs(QtWidgets)
 
+    # Apply project dark theme if available
     for theme_mod_name in ("src.ui.theme", "ui.theme"):
         try:
             theme_mod = importlib.import_module(theme_mod_name)
@@ -101,15 +129,13 @@ def capture_views() -> list[tuple[str, str]]:
 
     win_cls = find_main_window_class(QtWidgets)
     if win_cls is None:
-        print("[warn] Could not locate QMainWindow subclass under src/.")
+        print("[warn] Could not locate QMainWindow subclass under src/.", flush=True)
         return []
 
     win = win_cls()
     win.resize(1160, 740)
     win.show()
-    win.raise_()
-    win.activateWindow()
-    pump_events(app, 600)
+    pump_events(app, 400)
 
     SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
     for old in SCREENSHOTS_DIR.glob("*.png"):
@@ -122,7 +148,7 @@ def capture_views() -> list[tuple[str, str]]:
     seen_hashes: set[str] = set()
 
     def snap(caption: str) -> bool:
-        pump_events(app, 350)
+        pump_events(app, 250)
         pixmap = win.grab()
         if pixmap.isNull():
             return False
@@ -142,10 +168,11 @@ def capture_views() -> list[tuple[str, str]]:
         out_file = SCREENSHOTS_DIR / fname
         out_file.write_bytes(raw)
         captured.append((cap, f"assets/screenshots/{fname}"))
-        print(f"[ok] Saved screenshot {idx}: {cap} -> assets/screenshots/{fname}")
+        print(f"[ok] Saved screenshot {idx}: {cap} -> assets/screenshots/{fname}", flush=True)
         return True
 
-    tab_widgets = [tw for tw in win.findChildren(QtWidgets.QTabWidget) if tw.count() >= 2 and tw.isVisible()]
+    # Strategy 1: QTabWidget navigation (safe, never triggers dialogs)
+    tab_widgets = [tw for tw in win.findChildren(QtWidgets.QTabWidget) if tw.count() >= 2]
     if tab_widgets:
         tw = max(tab_widgets, key=lambda t: t.count())
         for i in range(tw.count()):
@@ -154,8 +181,9 @@ def capture_views() -> list[tuple[str, str]]:
             tw.setCurrentIndex(i)
             snap(tw.tabText(i) or f"Tab {i + 1}")
 
+    # Strategy 2: QListWidget sidebar navigation (safe, never triggers dialogs)
     if len(captured) < 2:
-        list_widgets = [lw for lw in win.findChildren(QtWidgets.QListWidget) if lw.count() >= 2 and lw.isVisible()]
+        list_widgets = [lw for lw in win.findChildren(QtWidgets.QListWidget) if lw.count() >= 2]
         for lw in list_widgets:
             for i in range(lw.count()):
                 if len(captured) >= 4:
@@ -166,47 +194,31 @@ def capture_views() -> list[tuple[str, str]]:
             if len(captured) >= 2:
                 break
 
+    # Strategy 3: QStackedWidget direct index switching (NEVER calls arbitrary btn.click())
     if len(captured) < 2:
-        snap("Home")
         stacks = [sw for sw in win.findChildren(QtWidgets.QStackedWidget) if sw.count() >= 2]
         if stacks:
             stack = max(stacks, key=lambda s: s.count())
-            buttons = [
-                b for b in win.findChildren(QtWidgets.QAbstractButton)
-                if b.isVisible() and b.text().strip() and isinstance(b, (QtWidgets.QPushButton, QtWidgets.QToolButton))
-            ]
-            for btn in buttons:
+            default_names = ["Home", "Video", "Audio & Images", "PDF & Docs"]
+            for i in range(stack.count()):
                 if len(captured) >= 4:
                     break
-                label = btn.text().strip()
-                low = label.lower()
-                if any(skip in low for skip in ("start", "convert", "compress", "clear", "remove", "cancel", "browse", "open", "add file", "show in folder")):
-                    continue
-                before = stack.currentIndex()
-                try:
-                    btn.click()
-                    pump_events(app, 250)
-                except Exception:
-                    continue
-                after = stack.currentIndex()
-                if after != before:
-                    snap(label)
+                stack.setCurrentIndex(i)
+                page = stack.widget(i)
+                label = (
+                    (page.windowTitle() if page else "")
+                    or (page.objectName() if page and page.objectName() else "")
+                    or (default_names[i] if i < len(default_names) else f"View {i + 1}")
+                )
+                snap(label)
 
-            if len(captured) < 4:
-                default_names = ["Home", "Video", "Audio & Images", "PDF & Docs"]
-                for i in range(stack.count()):
-                    if len(captured) >= 4:
-                        break
-                    stack.setCurrentIndex(i)
-                    page = stack.widget(i)
-                    label = (page.windowTitle() if page else "") or (default_names[i] if i < len(default_names) else f"View {i + 1}")
-                    snap(label)
-
+    # Always ensure at least the main window screenshot is saved
     if not captured:
         snap("AnyFile Desk")
 
     win.close()
     pump_events(app, 100)
+    app.quit()
     return captured
 
 
@@ -219,7 +231,7 @@ def update_readme(shots: list[tuple[str, str]]) -> None:
     end_marker = "<!-- SCREENSHOTS_END -->"
 
     if start_marker not in text or end_marker not in text:
-        print("[warn] Screenshot markers not found in README.md; skipping README update.")
+        print("[warn] Screenshot markers not found in README.md; skipping README update.", flush=True)
         return
 
     blocks: list[str] = []
@@ -252,21 +264,29 @@ def update_readme(shots: list[tuple[str, str]]) -> None:
         flags=re.DOTALL,
     )
     README_PATH.write_text(updated, encoding="utf-8")
-    print(f"[ok] Updated README.md with {len(shots)} screenshot(s).")
+    print(f"[ok] Updated README.md with {len(shots)} screenshot(s).", flush=True)
 
 
 def main() -> int:
+    watchdog = threading.Timer(90.0, _watchdog_timeout)
+    watchdog.daemon = True
+    watchdog.start()
     try:
         shots = capture_views()
+        if shots:
+            update_readme(shots)
+            print("[done] Screenshot capture completed successfully.", flush=True)
+            watchdog.cancel()
+            sys.stdout.flush()
+            sys.stderr.flush()
+            os._exit(0)
+        watchdog.cancel()
+        os._exit(1)
     except Exception as exc:
-        print(f"[error] Failed to capture screenshots: {exc}", file=sys.stderr)
-        return 1
-
-    if shots:
-        update_readme(shots)
-        return 0
-    return 1
+        print(f"[error] Failed to capture screenshots: {exc}", file=sys.stderr, flush=True)
+        watchdog.cancel()
+        os._exit(1)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

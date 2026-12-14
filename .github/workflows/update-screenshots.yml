@@ -19,6 +19,7 @@ jobs:
   capture-and-update-readme:
     if: "!contains(github.event.head_commit.message, '[skip ci]')"
     runs-on: windows-latest
+    timeout-minutes: 5
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -38,6 +39,9 @@ jobs:
 
       - name: Capture live UI screenshots & update README.md
         shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+          PYTHONUNBUFFERED: "1"
         run: |
           python scripts/capture_readme_screenshots.py
 
