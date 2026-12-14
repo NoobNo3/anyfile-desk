@@ -64,7 +64,13 @@ Open the [latest release](https://github.com/NoobNo3/anyfile-desk/releases/lates
 ## 🖼️ Screenshots
 
 <!-- SCREENSHOTS_START -->
-_App screenshots are being captured automatically by GitHub Actions - refresh this page in ~2 minutes to view the live 2x2 gallery!_
+| Home | Video |
+| :---: | :---: |
+| ![Home](assets/screenshots/01_home.png) | ![Video](assets/screenshots/02_video.png) |
+
+| Audio & Images | PDF & Docs |
+| :---: | :---: |
+| ![Audio & Images](assets/screenshots/03_audio_images.png) | ![PDF & Docs](assets/screenshots/04_pdf_docs.png) |
 <!-- SCREENSHOTS_END -->
 
 ---
