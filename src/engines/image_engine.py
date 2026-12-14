@@ -88,7 +88,7 @@ def process_image(
             img.load()
 
         if mode == "compress_size":
-            target_val = float(options.get("target_size_val", 200.0))
+            target_val = float(options.get("target_size_val", options.get("target_kb", 200.0)))
             target_unit = options.get("target_size_unit", "KB")
             if target_unit == "MB":
                 target_kb = target_val * 1024.0
@@ -110,15 +110,15 @@ def process_image(
             working = img.copy()
 
             # Iterative scale + binary search on quality
-            for scale_step in range(8):
+            for scale_step in range(20):
                 if cancel_event and cancel_event.is_set():
                     raise CancelledError()
 
                 if progress_cb:
-                    progress_cb(min(90, 25 + scale_step * 9), "Optimizing image to fit target size...")
+                    progress_cb(min(90, 25 + scale_step * 3), "Optimizing image to fit target size...")
 
                 if fmt in ("jpg", "webp"):
-                    low, high = 15, 95
+                    low, high = 1, 95
                     step_best: bytes | None = None
                     while low <= high:
                         mid = (low + high) // 2
@@ -131,27 +131,36 @@ def process_image(
                     if step_best is not None:
                         best_bytes = step_best
                         break
-                    best_bytes = _encode_to_bytes(working, fmt, quality=15)
+                    data_min = _encode_to_bytes(working, fmt, quality=1)
+                    if best_bytes is None or len(data_min) < len(best_bytes):
+                        best_bytes = data_min
                 else:
                     # PNG: try palette quantization then downscaling
                     data = _encode_to_bytes(working, "png")
                     if len(data) <= target_bytes:
                         best_bytes = data
                         break
-                    quant = working.convert("RGBA").quantize(colors=256, method=Image.Quantize.FASTOCTREE)
-                    buf = io.BytesIO()
-                    quant.save(buf, format="PNG", optimize=True)
-                    qdata = buf.getvalue()
-                    best_bytes = qdata if len(qdata) < len(data) else data
-                    if len(best_bytes) <= target_bytes:
+                    step_best: bytes | None = None
+                    for colors in (256, 128, 64, 32, 16, 8):
+                        quant = working.convert("RGBA").quantize(colors=colors, method=Image.Quantize.FASTOCTREE)
+                        buf = io.BytesIO()
+                        quant.save(buf, format="PNG", optimize=True)
+                        qdata = buf.getvalue()
+                        if len(qdata) <= target_bytes:
+                            step_best = qdata
+                            break
+                    if step_best is not None:
+                        best_bytes = step_best
                         break
+                    if best_bytes is None or len(data) < len(best_bytes):
+                        best_bytes = data
 
-                # Shrink dimensions by 20% and retry
-                nw = max(64, int(working.width * 0.80))
-                nh = max(64, int(working.height * 0.80))
+                # Shrink dimensions by 25% and retry
+                nw = max(16, int(working.width * 0.75))
+                nh = max(16, int(working.height * 0.75))
                 if (nw, nh) == working.size:
                     break
-                working = img.resize((nw, nh), Image.Resampling.LANCZOS)
+                working = working.resize((nw, nh), Image.Resampling.LANCZOS)
 
             assert best_bytes is not None
             out_path.write_bytes(best_bytes)

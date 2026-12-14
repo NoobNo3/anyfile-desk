@@ -52,6 +52,11 @@ class TestAnyFileDeskEngines(unittest.TestCase):
         self.assertTrue(res_kb.success, res_kb.message)
         self.assertLessEqual(res_kb.primary_output.stat().st_size, 25 * 1024)
 
+        # 2b. Compress to strict 10 KB target cap
+        res_10kb = process_image(img_path, self.tmp, {"mode": "compress_size", "target_size_val": 10, "target_size_unit": "KB", "format": "jpg"})
+        self.assertTrue(res_10kb.success, res_10kb.message)
+        self.assertLessEqual(res_10kb.primary_output.stat().st_size, 10 * 1024)
+
         # 3. Convert to ICO
         res_ico = process_image(img_path, self.tmp, {"mode": "convert", "format": "ico"})
         self.assertTrue(res_ico.success, res_ico.message)
