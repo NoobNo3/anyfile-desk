@@ -129,9 +129,17 @@ def process_video(
 
     try:
         if mode == "compress_size":
-            target_mb = float(options.get("target_mb", 10.0))
-            if target_mb <= 0:
-                return ConversionResult(False, message="Target size must be greater than 0 MB.")
+            target_val = float(options.get("target_size_val", 10.0))
+            target_unit = options.get("target_size_unit", "MB")
+            if target_unit == "KB":
+                target_mb = target_val / 1024.0
+            elif target_unit == "GB":
+                target_mb = target_val * 1024.0
+            else:
+                target_mb = target_val
+
+            if target_mb <= 0 or target_val <= 0:
+                return ConversionResult(False, message="Target size must be greater than 0.")
             if duration <= 0:
                 return ConversionResult(False, message="Could not read video duration for 2-pass target sizing.")
 

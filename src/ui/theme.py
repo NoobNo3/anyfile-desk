@@ -187,6 +187,22 @@ QPushButton#PresetBtn:hover {
     border-color: #3B82F6;
 }
 
+QPushButton#InfoBtn {
+    background-color: #1E2235;
+    color: #60A5FA;
+    font-size: 12px;
+    font-weight: 700;
+    border: 1px solid #334155;
+    border-radius: 11px;
+    padding: 0px;
+}
+
+QPushButton#InfoBtn:hover {
+    background-color: #3B82F6;
+    color: #FFFFFF;
+    border-color: #3B82F6;
+}
+
 QPushButton#CategoryTab {
     background-color: transparent;
     color: #94A3B8;
