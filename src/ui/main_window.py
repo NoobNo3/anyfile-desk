@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-import os
-import subprocess
-import sys
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -38,6 +35,7 @@ from src.config import (
 from src.ui.drop_zone import FileDropZone
 from src.ui.worker import ConversionWorker
 from src.utils.binaries import get_engine_status
+from src.utils.subprocess_helper import reveal_in_folder
 
 
 class EngineStatusDialog(QDialog):
@@ -641,7 +639,7 @@ class MainWindow(QMainWindow):
         p2 = QWidget()
         p2_l = QVBoxLayout(p2)
         p2_l.setContentsMargins(0, 4, 0, 0)
-        h2 = QLabel("Automatically uses Microsoft Word (if installed) for full layout fidelity, then LibreOffice, then built-in offline pdfplumber + python-docx.")
+        h2 = QLabel("Automatically uses Microsoft Word (if installed) for full layout fidelity, then LibreOffice, then built-in offline pypdf + PDFium + python-docx.")
         h2.setObjectName("HintLabel")
         h2.setWordWrap(True)
         p2_l.addWidget(h2)
@@ -836,13 +834,4 @@ class MainWindow(QMainWindow):
     def _open_output_folder(self):
         if not self._last_outputs:
             return
-        target = self._last_outputs[0]
-        if not target.exists():
-            target = target.parent
-        if sys.platform == "win32":
-            if target.is_file():
-                subprocess.Popen(["explorer", f"/select,{str(target)}"])
-            else:
-                os.startfile(str(target))
-        else:
-            subprocess.Popen(["xdg-open", str(target.parent if target.is_file() else target)])
+        reveal_in_folder(self._last_outputs[0])

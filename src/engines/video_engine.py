@@ -265,10 +265,11 @@ def process_video(
                     duration, progress_cb, cancel_event, 0, 100, "Extracting M4A",
                 )
                 if rc_copy == 0 and out_path.exists() and out_path.stat().st_size > 0:
+                    final_out = out_path.resolve()
                     if progress_cb:
                         progress_cb(100, "Done!")
                     return ConversionResult(
-                        True, [out_path], "Audio extracted cleanly.", in_size, out_path.stat().st_size
+                        True, [final_out], "Audio extracted cleanly.", in_size, final_out.stat().st_size
                     )
                 args = ["-i", str(input_path), "-vn", "-c:a", "aac", "-b:a", "192k", str(out_path)]
             elif fmt == "wav":
@@ -287,9 +288,10 @@ def process_video(
         else:
             return ConversionResult(False, message=f"Unknown video mode: {mode}")
 
+        final_out = out_path.resolve()
         if progress_cb:
             progress_cb(100, "Done!")
-        return ConversionResult(True, [out_path], "Completed successfully.", in_size, out_path.stat().st_size)
+        return ConversionResult(True, [final_out], "Completed successfully.", in_size, final_out.stat().st_size)
 
     except CancelledError:
         return ConversionResult(False, message="Cancelled by user.")

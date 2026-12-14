@@ -1,3 +1,67 @@
+from __future__ import annotations
+
+import struct
+import tempfile
+import zlib
+from pathlib import Path
+
+
+def _point_to_segment_dist(px: float, py: float, x1: float, y1: float, x2: float, y2: float) -> float:
+    dx = x2 - x1
+    dy = y2 - y1
+    len_sq = dx * dx + dy * dy
+    if len_sq == 0:
+        return ((px - x1) ** 2 + (py - y1) ** 2) ** 0.5
+    t = max(0.0, min(1.0, ((px - x1) * dx + (py - y1) * dy) / len_sq))
+    proj_x = x1 + t * dx
+    proj_y = y1 + t * dy
+    return ((px - proj_x) ** 2 + (py - proj_y) ** 2) ** 0.5
+
+
+def _build_checkmark_png_bytes() -> bytes:
+    width, height = 16, 16
+    rows = bytearray()
+    for y in range(height):
+        rows.append(0)
+        for x in range(width):
+            d1 = _point_to_segment_dist(x + 0.5, y + 0.5, 3.6, 8.2, 6.4, 11.2)
+            d2 = _point_to_segment_dist(x + 0.5, y + 0.5, 6.4, 11.2, 12.6, 4.6)
+            dist = min(d1, d2)
+            if dist <= 0.85:
+                alpha = 255
+            elif dist >= 1.65:
+                alpha = 0
+            else:
+                alpha = int(round(255 * (1.65 - dist) / 0.80))
+            rows.extend((255, 255, 255, alpha))
+
+    def _chunk(tag: bytes, data: bytes) -> bytes:
+        return (
+            struct.pack(">I", len(data))
+            + tag
+            + data
+            + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+        )
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    idat = zlib.compress(bytes(rows), level=9)
+    return b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", idat) + _chunk(b"IEND", b"")
+
+
+def _ensure_checkmark_icon_url() -> str:
+    try:
+        icon_path = Path(tempfile.gettempdir()) / "anyfile_desk_checkbox_tick.png"
+        png_bytes = _build_checkmark_png_bytes()
+        if not icon_path.exists() or icon_path.read_bytes() != png_bytes:
+            icon_path.write_bytes(png_bytes)
+        return icon_path.resolve().as_posix()
+    except OSError:
+        return ""
+
+
+_CHECKMARK_URL = _ensure_checkmark_icon_url()
+_CHECKED_INDICATOR_IMAGE = f'    image: url("{_CHECKMARK_URL}");\n' if _CHECKMARK_URL else ""
+
 DARK_STYLESHEET = """
 QMainWindow, QDialog {
     background-color: #0F111A;
@@ -213,9 +277,18 @@ QCheckBox::indicator {
     background-color: #0F111A;
 }
 
+QCheckBox::indicator:hover {
+    border-color: #60A5FA;
+}
+
 QCheckBox::indicator:checked {
     background-color: #3B82F6;
     border-color: #3B82F6;
+""" + _CHECKED_INDICATOR_IMAGE + """}
+
+QCheckBox::indicator:checked:hover {
+    background-color: #2563EB;
+    border-color: #2563EB;
 }
 
 QScrollBar:vertical {

@@ -3,6 +3,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from PIL import Image
 
@@ -74,10 +75,82 @@ class TestAnyFileDeskEngines(unittest.TestCase):
         res_merge = merge_pdfs([res_pdf.primary_output, res_comp.primary_output], self.tmp)
         self.assertTrue(res_merge.success, res_merge.message)
 
-        # 8. Convert PDF -> DOCX (offline built-in fallback)
+        # 8. Convert scanned/image PDF -> DOCX (offline built-in fallback)
         res_docx = process_pdf(res_pdf.primary_output, self.tmp, {"mode": "to_docx"})
         self.assertTrue(res_docx.success, res_docx.message)
         self.assertTrue(res_docx.primary_output.suffix == ".docx")
+        self.assertGreater(res_docx.primary_output.stat().st_size, 0)
+        from docx import Document
+        word_doc = Document(str(res_docx.primary_output))
+        self.assertEqual(len(word_doc.inline_shapes), 2)
+
+    def test_pdf_to_docx_with_selectable_text(self):
+        from docx import Document
+        from pypdf import PdfWriter
+        from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+        pdf_path = self.tmp / "text_sample.pdf"
+        writer = PdfWriter()
+        page = writer.add_blank_page(width=612, height=792)
+        font_dict = DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/Font"),
+                NameObject("/Subtype"): NameObject("/Type1"),
+                NameObject("/BaseFont"): NameObject("/Helvetica"),
+            }
+        )
+        page[NameObject("/Resources")] = DictionaryObject(
+            {NameObject("/Font"): DictionaryObject({NameObject("/F1"): font_dict})}
+        )
+        stream = DecodedStreamObject()
+        stream.set_data(b"BT /F1 14 Tf 72 720 Td (Hello AnyFile Desk PDF to DOCX test!) Tj ET")
+        page[NameObject("/Contents")] = writer._add_object(stream)
+        with open(pdf_path, "wb") as f:
+            writer.write(f)
+
+        res = process_pdf(pdf_path, self.tmp, {"mode": "to_docx"})
+        self.assertTrue(res.success, res.message)
+        self.assertTrue(res.primary_output.exists())
+        self.assertGreater(res.primary_output.stat().st_size, 0)
+        doc = Document(str(res.primary_output))
+        combined = "\n".join(p.text for p in doc.paragraphs)
+        self.assertIn("Hello AnyFile Desk PDF to DOCX test!", combined)
+
+    def test_reveal_in_folder_windows_spaces_and_fallback(self):
+        from src.utils import subprocess_helper
+
+        spaced_dir = self.tmp / "My Videos Output"
+        spaced_dir.mkdir(parents=True, exist_ok=True)
+        vid_file = spaced_dir / "my clip_under10mb.mp4"
+        vid_file.write_bytes(b"fake_mp4")
+
+        with patch.object(subprocess_helper.sys, "platform", "win32"), \
+             patch.object(subprocess_helper.subprocess, "Popen") as mock_popen:
+            ok = subprocess_helper.reveal_in_folder(vid_file)
+            self.assertTrue(ok)
+            mock_popen.assert_called_once()
+            cmd_arg = mock_popen.call_args[0][0]
+            self.assertIn("explorer.exe /select,", cmd_arg)
+            self.assertIn(str(vid_file), cmd_arg)
+
+        with patch.object(subprocess_helper.sys, "platform", "win32"), \
+             patch.object(subprocess_helper.subprocess, "Popen", side_effect=OSError("boom")), \
+             patch.object(subprocess_helper.os, "startfile", create=True) as mock_startfile:
+            ok = subprocess_helper.reveal_in_folder(vid_file)
+            self.assertTrue(ok)
+            mock_startfile.assert_called_once()
+
+    def test_theme_checkbox_tick_icon(self):
+        from src.ui.theme import DARK_STYLESHEET, _CHECKMARK_URL
+
+        self.assertTrue(_CHECKMARK_URL)
+        icon_path = Path(_CHECKMARK_URL)
+        self.assertTrue(icon_path.exists())
+        with Image.open(icon_path) as tick_img:
+            self.assertEqual(tick_img.size, (16, 16))
+            self.assertEqual(tick_img.mode, "RGBA")
+        self.assertIn("QCheckBox::indicator:checked", DARK_STYLESHEET)
+        self.assertIn(_CHECKMARK_URL, DARK_STYLESHEET)
 
     def test_document_conversions(self):
         md_path = self.tmp / "guide.md"
