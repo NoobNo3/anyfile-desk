@@ -1,0 +1,187 @@
+name: Daily Batched Release (Installer + Portable)
+
+on:
+  schedule:
+    # 01:30 UTC = 07:00 AM IST daily (batches all updates from 8:00 AM - 7:00 AM IST into ONE release)
+    - cron: '30 1 * * *'
+  workflow_dispatch:
+    inputs:
+      version_override:
+        description: 'Optional exact version tag (e.g. v1.1.0). Leave empty to auto-bump patch.'
+        required: false
+        default: ''
+      force_release:
+        description: 'Publish even if only docs/workflow files changed'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: daily-batched-release
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish-daily-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository (full history)
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Determine if a new daily release is needed
+        id: check
+        shell: pwsh
+        run: |
+          $lastTag = git describe --tags --abbrev=0 2>$null
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($lastTag)) {
+            $lastTag = ""
+          }
+          Write-Host "Latest tag: $lastTag"
+
+          $shouldRelease = $false
+          if ("${{ github.event_name }}" -eq "workflow_dispatch" -and "${{ inputs.force_release }}" -eq "true") {
+            $shouldRelease = $true
+          } elseif ([string]::IsNullOrWhiteSpace($lastTag)) {
+            $shouldRelease = $true
+          } else {
+            $changed = git diff --name-only "$lastTag..HEAD"
+            Write-Host "Changed files since ${lastTag}:"
+            $changed | ForEach-Object { Write-Host "  $_" }
+            $appPatterns = @("^src/", "^requirements\.txt$", "^assets/", "^installer/", "^AnyFileDesk\.spec$", "^scripts/fetch_engines\.ps1$")
+            foreach ($file in $changed) {
+              foreach ($pat in $appPatterns) {
+                if ($file -match $pat) {
+                  $shouldRelease = $true
+                  break
+                }
+              }
+              if ($shouldRelease) { break }
+            }
+          }
+
+          $override = "${{ inputs.version_override }}".Trim()
+          if (-not [string]::IsNullOrWhiteSpace($override)) {
+            $nextTag = if ($override.StartsWith("v")) { $override } else { "v$override" }
+          } elseif ([string]::IsNullOrWhiteSpace($lastTag)) {
+            $nextTag = "v1.0.0"
+          } elseif ($lastTag -match '^v?(\d+)\.(\d+)\.(\d+)$') {
+            $maj = [int]$Matches[1]
+            $min = [int]$Matches[2]
+            $pat = [int]$Matches[3] + 1
+            $nextTag = "v$maj.$min.$pat"
+          } else {
+            $nextTag = "v1.0.1"
+          }
+
+          Write-Host "should_release=$shouldRelease | prev_tag=$lastTag | next_tag=$nextTag"
+          "should_release=$($shouldRelease.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "prev_tag=$lastTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "next_tag=$nextTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Set up Python 3.12
+        if: steps.check.outputs.should_release == 'true'
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies & run unit tests
+        if: steps.check.outputs.should_release == 'true'
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller pytest
+          if (Test-Path "tests") {
+            pytest -q
+          }
+
+      - name: Fetch FFmpeg and qpdf engines
+        if: steps.check.outputs.should_release == 'true'
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ./scripts/fetch_engines.ps1
+
+      - name: Ensure Inno Setup is installed
+        if: steps.check.outputs.should_release == 'true'
+        shell: pwsh
+        run: |
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          if (-not $iscc -and -not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Stamp version & build Installer + Portable
+        if: steps.check.outputs.should_release == 'true'
+        shell: pwsh
+        run: |
+          $nextTag = "${{ steps.check.outputs.next_tag }}"
+          $verClean = $nextTag.TrimStart("v")
+
+          Get-ChildItem -Path "installer" -Filter "*.iss" -ErrorAction SilentlyContinue | ForEach-Object {
+            $txt = Get-Content $_.FullName -Raw
+            $txt = [regex]::Replace($txt, '(#define\s+MyAppVersion\s+")[^"]+(")', "`${1}$verClean`${2}")
+            Set-Content -Path $_.FullName -Value $txt -Encoding UTF8
+          }
+
+          ./scripts/build_all.ps1
+
+          New-Item -ItemType Directory -Path "release_assets" -Force | Out-Null
+
+          $setupCandidate = Get-ChildItem -Path . -Recurse -Filter "*Setup*.exe" -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -notmatch "\\release_assets\\" } |
+            Sort-Object LastWriteTime -Descending |
+            Select-Object -First 1
+
+          if (-not $setupCandidate) {
+            throw "Built installer (*Setup*.exe) not found after build_all.ps1!"
+          }
+
+          $versionedSetup = Join-Path "release_assets" "AnyFileDesk-Setup-$nextTag-x64.exe"
+          Copy-Item -Path $setupCandidate.FullName -Destination $versionedSetup -Force
+          Write-Host "[OK] Staged versioned installer: $versionedSetup"
+
+          ./scripts/build_portable.ps1 -Version $nextTag -OutDir "release_assets"
+
+      - name: Generate Vela-style release notes
+        if: steps.check.outputs.should_release == 'true'
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python scripts/release_notes.py generate `
+            --prev-tag "${{ steps.check.outputs.prev_tag }}" `
+            --new-tag "${{ steps.check.outputs.next_tag }}" `
+            --assets-dir "release_assets" `
+            --output "release_notes.md"
+          Get-Content "release_notes.md"
+
+      - name: Publish Daily Batched GitHub Release
+        if: steps.check.outputs.should_release == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $nextTag = "${{ steps.check.outputs.next_tag }}"
+          $files = Get-ChildItem -Path "release_assets" -File | ForEach-Object { $_.FullName }
+          gh release create $nextTag $files `
+            --title "AnyFile Desk $nextTag" `
+            --notes-file "release_notes.md" `
+            --latest
+
+      - name: Post Vela-style update replies on included issues (keep issues open)
+        if: steps.check.outputs.should_release == 'true'
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python scripts/release_notes.py notify-issues `
+            --prev-tag "${{ steps.check.outputs.prev_tag }}" `
+            --new-tag "${{ steps.check.outputs.next_tag }}"

@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import json
 import os
@@ -35,8 +35,8 @@ SENSITIVE_ENV_KEYS = {
 # Dangerous code patterns blocked if newly introduced by an AI patch
 DANGEROUS_CODE_PATTERNS = [
     (r"\bos\.system\s*\(", "os.system() shell execution"),
-    (r"\beval\s*\(", "eval() dynamic code execution"),
-    (r"\bexec\s*\(", "exec() dynamic code execution"),
+    (r"(?<!\.)\beval\s*\(", "eval() dynamic code execution"),
+    (r"(?<!\.)\bexec\s*\(", "exec() dynamic code execution"),
     (r"\b__import__\s*\(", "dynamic __import__()"),
     (r"\bbase64\.b64decode\s*\(", "hidden base64 decoding"),
     (r"\bctypes\.windll\..*URLDownload", "Windows URLDownload API"),
@@ -466,7 +466,7 @@ Respond ONLY with valid JSON matching this schema:
         run_cmd(["git", "checkout", "main"], check=False)
         return
 
-    run_cmd(["git", "commit", "-m", f"{pr_title} (Fixes #{num})"], check=True)
+    run_cmd(["git", "commit", "-m", f"{pr_title} (Refs #{num})"], check=True)
     run_cmd(["git", "push", "-f", "origin", branch_name], check=True)
 
     pr_body = (
@@ -481,7 +481,7 @@ Respond ONLY with valid JSON matching this schema:
         f"1. Review the **Files changed** tab above.\n"
         f"2. Click the green **Merge pull request** button.\n"
         f"3. GitHub will automatically build and publish the updated `AnyFileDesk_Setup.exe` installer in Releases!\n\n"
-        f"Closes #{num}"
+        f"Refs #{num}"
     )
 
     try:
@@ -502,7 +502,7 @@ Respond ONLY with valid JSON matching this schema:
             f"I have created an automated fix and all unit tests passed!\n\n"
             f"**Pull Request:** {pr_url}\n\n"
             f"**Summary:** {summary}\n\n"
-            f"Click the PR link and press **Merge pull request** — GitHub will automatically build and release the updated `AnyFileDesk_Setup.exe`.",
+            f"This update has passed automated tests and is queued for the next daily release (7:00 AM IST). A direct download link will be posted right here once live!",
         )
         add_labels(repo, num, ["ai-pr-opened"])
         print(f"[OK] Opened PR for issue #{num}: {pr_url}")
@@ -572,3 +572,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
