@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import Sequence
 
 
@@ -58,3 +60,34 @@ def run_silent(
 
     stdout, stderr = proc.communicate()
     return proc.returncode, stdout, stderr
+
+
+def reveal_in_folder(target: str | Path) -> bool:
+    """Open the system file manager and highlight the target file when possible."""
+    raw_path = Path(target)
+    if sys.platform == "win32":
+        norm_path = os.path.normpath(os.path.abspath(str(raw_path)))
+        if os.path.isfile(norm_path):
+            try:
+                subprocess.Popen(f'explorer.exe /select,"{norm_path}"')
+                return True
+            except OSError:
+                parent_dir = os.path.normpath(os.path.dirname(norm_path))
+                if os.path.isdir(parent_dir):
+                    os.startfile(parent_dir)
+                    return True
+                return False
+
+        folder_path = norm_path if os.path.isdir(norm_path) else os.path.normpath(os.path.dirname(norm_path))
+        if os.path.isdir(folder_path):
+            os.startfile(folder_path)
+            return True
+        return False
+
+    resolved = raw_path if raw_path.exists() else raw_path.parent
+    folder = resolved.parent if resolved.is_file() else resolved
+    if folder.is_dir():
+        opener = "open" if sys.platform == "darwin" else "xdg-open"
+        subprocess.Popen([opener, str(folder)])
+        return True
+    return False

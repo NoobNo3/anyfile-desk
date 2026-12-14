@@ -205,40 +205,74 @@ def _pdf_to_docx_builtin(
     progress_cb: ProgressCallback | None,
     cancel_event: threading.Event | None,
 ) -> None:
-    import pdfplumber
+    import pypdfium2 as pdfium
     from docx import Document
+    from docx.shared import Inches
 
     doc = Document()
-    with pdfplumber.open(str(input_path)) as pdf:
-        total = len(pdf.pages)
-        for idx, page in enumerate(pdf.pages):
+    section = doc.sections[0]
+    usable_w_in = max(1.0, (section.page_width - section.left_margin - section.right_margin) / 914400.0)
+    usable_h_in = max(1.0, (section.page_height - section.top_margin - section.bottom_margin) / 914400.0)
+
+    reader = PdfReader(str(input_path))
+    total = len(reader.pages)
+    if total == 0:
+        raise ValueError("PDF contains no pages.")
+
+    pdfium_doc = None
+    try:
+        for idx, page in enumerate(reader.pages):
             if cancel_event and cancel_event.is_set():
                 raise CancelledError()
             if progress_cb:
                 pct = 15 + int(((idx + 1) / max(1, total)) * 80)
-                progress_cb(pct, f"Extracting page {idx + 1}/{total}...")
+                progress_cb(pct, f"Converting page {idx + 1}/{total}...")
 
             if idx > 0:
                 doc.add_page_break()
 
-            text = page.extract_text() or ""
-            for para in text.splitlines():
-                if para.strip():
-                    doc.add_paragraph(para)
+            try:
+                text = page.extract_text() or ""
+            except Exception:
+                text = ""
 
-            tables = page.extract_tables() or []
-            for tbl in tables:
-                if not tbl or not tbl[0]:
-                    continue
-                cols = max(len(r) for r in tbl)
-                word_tbl = doc.add_table(rows=len(tbl), cols=cols)
-                word_tbl.style = "Table Grid"
-                for r_idx, row in enumerate(tbl):
-                    for c_idx in range(cols):
-                        val = row[c_idx] if c_idx < len(row) and row[c_idx] is not None else ""
-                        word_tbl.cell(r_idx, c_idx).text = str(val).strip()
+            lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+            non_ws_len = sum(len("".join(ln.split())) for ln in lines)
+
+            if non_ws_len >= 10:
+                for ln in lines:
+                    doc.add_paragraph(ln)
+            else:
+                if pdfium_doc is None:
+                    pdfium_doc = pdfium.PdfDocument(str(input_path))
+                pdf_page = pdfium_doc[idx]
+                bitmap = None
+                try:
+                    bitmap = pdf_page.render(scale=150.0 / 72.0)
+                    pil_img = bitmap.to_pil().convert("RGB")
+                    buf = io.BytesIO()
+                    pil_img.save(buf, format="PNG", optimize=True)
+                    buf.seek(0)
+                    w_px, h_px = pil_img.size
+                    if w_px > 0 and h_px > 0:
+                        aspect = h_px / w_px
+                        target_w = usable_w_in
+                        if target_w * aspect > usable_h_in:
+                            target_w = usable_h_in / aspect
+                        doc.add_picture(buf, width=Inches(target_w))
+                    else:
+                        doc.add_picture(buf, width=Inches(usable_w_in))
+                finally:
+                    if bitmap is not None:
+                        bitmap.close()
+                    pdf_page.close()
+    finally:
+        if pdfium_doc is not None:
+            pdfium_doc.close()
 
     doc.save(str(output_path))
+    if not output_path.exists() or output_path.stat().st_size == 0:
+        raise RuntimeError("Failed to generate non-empty DOCX output.")
 
 
 def process_pdf(
@@ -348,7 +382,7 @@ def process_pdf(
             if progress_cb:
                 progress_cb(15, "Converting PDF to Word (.docx)...")
 
-            engine_used = "Built-in pdfplumber"
+            engine_used = "Built-in pypdf + PDFium"
             if _pdf_to_docx_word_com(input_path, out_path):
                 engine_used = "Microsoft Word"
             elif _pdf_to_docx_libreoffice(input_path, out_path, cancel_event):
