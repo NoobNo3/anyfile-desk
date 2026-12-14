@@ -88,9 +88,17 @@ def process_image(
             img.load()
 
         if mode == "compress_size":
-            target_kb = float(options.get("target_kb", 200.0))
-            if target_kb <= 0:
-                return ConversionResult(False, message="Target size must be greater than 0 KB.")
+            target_val = float(options.get("target_size_val", 200.0))
+            target_unit = options.get("target_size_unit", "KB")
+            if target_unit == "MB":
+                target_kb = target_val * 1024.0
+            elif target_unit == "GB":
+                target_kb = target_val * 1024.0 * 1024.0
+            else:
+                target_kb = target_val
+
+            if target_kb <= 0 or target_val <= 0:
+                return ConversionResult(False, message="Target size must be greater than 0.")
             target_bytes = int(target_kb * 1024)
 
             fmt = options.get("format", "jpg").lower()

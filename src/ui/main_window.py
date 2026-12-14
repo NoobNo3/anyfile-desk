@@ -307,23 +307,34 @@ class MainWindow(QMainWindow):
         p0 = QWidget()
         p0_l = QVBoxLayout(p0)
         p0_l.setContentsMargins(0, 4, 0, 0)
-        p0_l.addWidget(QLabel("Maximum File Size (MB):"))
+        row0_lbl = QHBoxLayout()
+        row0_lbl.addWidget(QLabel("Maximum File Size:"))
+        row0_lbl.addStretch(1)
+        p0_l.addLayout(row0_lbl)
+
         row0 = QHBoxLayout()
-        self.vid_target_mb = QDoubleSpinBox()
-        self.vid_target_mb.setRange(0.5, 4096.0)
-        self.vid_target_mb.setValue(10.0)
-        self.vid_target_mb.setDecimals(1)
-        self.vid_target_mb.setSuffix(" MB")
-        self.vid_target_mb.setMinimumWidth(115)
-        row0.addWidget(self.vid_target_mb)
-        for mb in (8, 10, 25, 50):
-            b = QPushButton(f"{mb} MB")
+        self.vid_target_val = QDoubleSpinBox()
+        self.vid_target_val.setRange(0.1, 100000.0)
+        self.vid_target_val.setValue(10.0)
+        self.vid_target_val.setDecimals(1)
+        self.vid_target_val.setMinimumWidth(110)
+        row0.addWidget(self.vid_target_val)
+
+        self.vid_target_unit = QComboBox()
+        for u in ("KB", "MB", "GB"):
+            self.vid_target_unit.addItem(u, u)
+        self.vid_target_unit.setCurrentIndex(1)  # MB default
+        self.vid_target_unit.setMinimumWidth(75)
+        row0.addWidget(self.vid_target_unit)
+
+        for sz, unit in ((5, "MB"), (10, "MB"), (25, "MB"), (100, "MB")):
+            b = QPushButton(f"{sz} {unit}")
             b.setObjectName("PresetBtn")
-            b.clicked.connect(lambda _=False, v=mb: self.vid_target_mb.setValue(float(v)))
+            b.clicked.connect(lambda _=False, v=float(sz), un=unit: self._set_target_size(self.vid_target_val, self.vid_target_unit, v, un))
             row0.addWidget(b)
         row0.addStretch(1)
         p0_l.addLayout(row0)
-        hint0 = QLabel("Uses 2-pass H.264 encoding (~90% of cap) so a 10 MB limit lands around 8.5–9.2 MB with maximum sharpness.")
+        hint0 = QLabel("Uses 2-pass H.264 encoding (~90% of cap) so target limits land accurately with maximum sharpness.")
         hint0.setObjectName("HintLabel")
         hint0.setWordWrap(True)
         p0_l.addWidget(hint0)
@@ -335,20 +346,56 @@ class MainWindow(QMainWindow):
         p1_l = QVBoxLayout(p1)
         p1_l.setContentsMargins(0, 4, 0, 0)
         row1 = QHBoxLayout()
+        
+        lbl_res_wrap = QHBoxLayout()
+        lbl_res_wrap.addWidget(QLabel("Target Resolution:"))
+        btn_res_i = QPushButton("i")
+        btn_res_i.setObjectName("InfoBtn")
+        btn_res_i.setFixedSize(22, 22)
+        btn_res_i.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_res_i.setToolTip("Explanation & Size Estimator for Resolution")
+        btn_res_i.clicked.connect(lambda: self._show_info_dialog("resolution"))
+        lbl_res_wrap.addWidget(btn_res_i)
+        lbl_res_wrap.addSpacing(6)
+
         self.vid_res = QComboBox()
         for r in ("1080", "720", "480", "360", "240", "144"):
             self.vid_res.addItem(f"{r}p", int(r))
         self.vid_res.setCurrentIndex(1)
+
         self.vid_qual = QComboBox()
         self.vid_qual.addItem("Balanced Quality (CRF 23)", "balanced")
         self.vid_qual.addItem("High Quality (CRF 20)", "high")
         self.vid_qual.addItem("Smallest File (CRF 28)", "small")
-        row1.addWidget(QLabel("Target Resolution:"))
+
+        row1.addLayout(lbl_res_wrap)
         row1.addWidget(self.vid_res, 1)
         row1.addSpacing(10)
-        row1.addWidget(QLabel("Quality:"))
-        row1.addWidget(self.vid_qual, 1)
+
+        lbl_fps_wrap = QHBoxLayout()
+        lbl_fps_wrap.addWidget(QLabel("Frame Rate:"))
+        btn_fps_i = QPushButton("i")
+        btn_fps_i.setObjectName("InfoBtn")
+        btn_fps_i.setFixedSize(22, 22)
+        btn_fps_i.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_fps_i.setToolTip("Explanation & Size Estimator for Frame Rate")
+        btn_fps_i.clicked.connect(lambda: self._show_info_dialog("fps"))
+        lbl_fps_wrap.addWidget(btn_fps_i)
+        lbl_fps_wrap.addSpacing(6)
+
+        self.vid_fps = QComboBox()
+        for fps_val, fps_label in ((0, "Original FPS"), (60, "60 FPS (Smooth)"), (30, "30 FPS (Standard)"), (24, "24 FPS (Cinematic)")):
+            self.vid_fps.addItem(fps_label, fps_val)
+
+        row1.addLayout(lbl_fps_wrap)
+        row1.addWidget(self.vid_fps, 1)
+
+        row1_qual = QHBoxLayout()
+        row1_qual.addWidget(QLabel("Quality:"))
+        row1_qual.addWidget(self.vid_qual, 1)
+        
         p1_l.addLayout(row1)
+        p1_l.addLayout(row1_qual)
         p1_l.addStretch(1)
         self.vid_sub.addWidget(p1)
 
@@ -403,7 +450,7 @@ class MainWindow(QMainWindow):
 
         self.aud_mode = QComboBox()
         self.aud_mode.addItem("Convert Audio Format & Bitrate", "convert")
-        self.aud_mode.addItem("Compress Audio to Target File Size (MB)", "compress_size")
+        self.aud_mode.addItem("Compress Audio to Target File Size", "compress_size")
         lay.addWidget(self.aud_mode)
 
         row_fmt = QHBoxLayout()
@@ -426,13 +473,20 @@ class MainWindow(QMainWindow):
         self.aud_size_row = QWidget()
         sr = QHBoxLayout(self.aud_size_row)
         sr.setContentsMargins(0, 0, 0, 0)
-        sr.addWidget(QLabel("Target Size (MB):"))
-        self.aud_target_mb = QDoubleSpinBox()
-        self.aud_target_mb.setRange(0.2, 500.0)
-        self.aud_target_mb.setValue(3.0)
-        self.aud_target_mb.setDecimals(1)
-        self.aud_target_mb.setSuffix(" MB")
-        sr.addWidget(self.aud_target_mb)
+        sr.addWidget(QLabel("Target Size:"))
+        self.aud_target_val = QDoubleSpinBox()
+        self.aud_target_val.setRange(0.1, 10000.0)
+        self.aud_target_val.setValue(3.0)
+        self.aud_target_val.setDecimals(1)
+        self.aud_target_val.setMinimumWidth(100)
+        sr.addWidget(self.aud_target_val)
+
+        self.aud_target_unit = QComboBox()
+        for u in ("KB", "MB", "GB"):
+            self.aud_target_unit.addItem(u, u)
+        self.aud_target_unit.setCurrentIndex(1)
+        self.aud_target_unit.setMinimumWidth(75)
+        sr.addWidget(self.aud_target_unit)
         sr.addStretch(1)
         self.aud_size_row.setVisible(False)
         lay.addWidget(self.aud_size_row)
@@ -472,17 +526,24 @@ class MainWindow(QMainWindow):
         p0_l.setContentsMargins(0, 4, 0, 0)
         row0 = QHBoxLayout()
         row0.addWidget(QLabel("Max Size:"))
-        self.img_target_kb = QDoubleSpinBox()
-        self.img_target_kb.setRange(10.0, 50000.0)
-        self.img_target_kb.setValue(200.0)
-        self.img_target_kb.setDecimals(0)
-        self.img_target_kb.setSuffix(" KB")
-        self.img_target_kb.setMinimumWidth(115)
-        row0.addWidget(self.img_target_kb)
-        for kb in (50, 100, 200, 500, 1024):
-            b = QPushButton(f"{kb} KB" if kb < 1024 else "1 MB")
+        self.img_target_val = QDoubleSpinBox()
+        self.img_target_val.setRange(1.0, 100000.0)
+        self.img_target_val.setValue(200.0)
+        self.img_target_val.setDecimals(1)
+        self.img_target_val.setMinimumWidth(100)
+        row0.addWidget(self.img_target_val)
+
+        self.img_target_unit = QComboBox()
+        for u in ("KB", "MB", "GB"):
+            self.img_target_unit.addItem(u, u)
+        self.img_target_unit.setCurrentIndex(0)  # KB default
+        self.img_target_unit.setMinimumWidth(75)
+        row0.addWidget(self.img_target_unit)
+
+        for sz, unit in ((100, "KB"), (200, "KB"), (500, "KB"), (1, "MB")):
+            b = QPushButton(f"{sz} {unit}")
             b.setObjectName("PresetBtn")
-            b.clicked.connect(lambda _=False, v=kb: self.img_target_kb.setValue(float(v)))
+            b.clicked.connect(lambda _=False, v=float(sz), un=unit: self._set_target_size(self.img_target_val, self.img_target_unit, v, un))
             row0.addWidget(b)
         row0.addStretch(1)
         p0_l.addLayout(row0)
@@ -740,13 +801,109 @@ class MainWindow(QMainWindow):
         elif not self._custom_out_dir:
             self.chk_same_folder.setChecked(True)
 
+    def _set_target_size(self, val_spin, unit_combo, val: float, unit: str):
+        val_spin.setValue(val)
+        idx = unit_combo.findData(unit)
+        if idx >= 0:
+            unit_combo.setCurrentIndex(idx)
+
+    def _show_info_dialog(self, topic: str):
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f"AnyFile Desk — {topic.title()} Info & Estimator")
+        dialog.setMinimumSize(480, 360)
+        dialog.setModal(True)
+
+        lay = QVBoxLayout(dialog)
+        lay.setContentsMargins(20, 18, 20, 18)
+        lay.setSpacing(12)
+
+        title = QLabel(f"About Video {topic.title()}")
+        title.setStyleSheet("font-size: 16px; font-weight: 700; color: white;")
+        lay.addWidget(title)
+
+        browser = QTextBrowser()
+        browser.setStyleSheet(
+            "background-color: #171A27; border: 1px solid #252A40; border-radius: 8px; padding: 10px; color: #CBD5E1;"
+        )
+
+        # Compute estimate using queued file ffprobe or fallback
+        files = self.drop_zone.files
+        duration_sec = 0.0
+        source_desc = ""
+        if files and detect_category(files[0]) == "video":
+            try:
+                from src.engines.video_engine import probe_media
+                info = probe_media(files[0])
+                duration_sec = info.get("duration", 0.0)
+                source_desc = f"Calculated from queued video ({files[0].name}, duration {duration_sec:.1f}s)."
+            except Exception:
+                pass
+
+        selected_res = self.vid_res.currentData() if hasattr(self, "vid_res") else 720
+        selected_fps_val = self.vid_fps.currentData() if hasattr(self, "vid_fps") else 30
+        if selected_fps_val <= 0:
+            selected_fps_val = 30
+
+        # Standard baseline bitrates per 1 minute for 1080p (~5 Mbps -> ~38 MB/min), 720p (~2.5 Mbps -> ~19 MB/min), 480p (~1.2 Mbps -> ~9 MB/min)
+        res_map_bps = {1080: 5_000_000, 720: 2_500_000, 480: 1_200_000, 360: 800_000, 240: 500_000, 144: 250_000}
+        base_bps = res_map_bps.get(selected_res, 2_500_000)
+        
+        # Scale proportionally for FPS (relative to 30 fps standard)
+        fps_scale = selected_fps_val / 30.0
+        effective_bps = base_bps * fps_scale
+
+        if duration_sec > 0:
+            est_bytes = (effective_bps * duration_sec) / 8.0
+            est_str = f"{est_bytes / (1024*1024):.2f} MB" if est_bytes < 1024*1024*1024 else f"{est_bytes / (1024*1024*1024):.2f} GB"
+            estimate_text = f"<b>Estimated Output Size:</b> {est_str} ({source_desc})"
+        else:
+            min_bytes = (effective_bps * 60) / 8.0
+            est_str = f"{min_bytes / (1024*1024):.2f} MB/min"
+            estimate_text = f"<b>Estimated Output Size:</b> ~{est_str} (Based on standard H.264 bitrate for {selected_res}p at {selected_fps_val} fps when no video is queued; load a video for exact duration-based calculation)."
+
+        if topic == "resolution":
+            html_content = (
+                "<h3>Why Resolution Matters</h3>"
+                "<p><b>Resolution</b> refers to the pixel dimensions of your video (e.g., 1080p is 1920x1080, 720p is 1280x720).</p>"
+                "<ul>"
+                "<li><b>1080p (Full HD):</b> Maximum sharpness for large screens and modern displays, but results in larger file sizes.</li>"
+                "<li><b>720p (HD):</b> Excellent balance of visual clarity and compact file size for web sharing and mobile viewing.</li>"
+                "<li><b>480p / 360p / Lower:</b> Great for archival or heavily restricted file size limits, with noticeable softness.</li>"
+                "</ul>"
+                f"<hr style='border: 1px solid #252A40; margin: 12px 0;'><p>{estimate_text}</p>"
+            )
+        else:
+            html_content = (
+                "<h3>Why Frame Rate (FPS) Matters</h3>"
+                "<p><b>Frame Rate (FPS - Frames Per Second)</b> determines how many individual images are shown per second in your video.</p>"
+                "<ul>"
+                "<li><b>60 FPS:</b> Extremely smooth motion, ideal for gaming, sports, and fast action. Produces noticeably larger files (+ ~50% vs 30 fps).</li>"
+                "<li><b>30 FPS:</b> The worldwide standard for TV, YouTube, and general home video. Excellent motion-to-size balance.</li>"
+                "<li><b>24 FPS:</b> The cinematic film look with natural motion blur. Reduces file size and gives a classic movie feel.</li>"
+                "</ul>"
+                f"<hr style='border: 1px solid #252A40; margin: 12px 0;'><p>{estimate_text}</p>"
+            )
+
+        browser.setHtml(html_content)
+        lay.addWidget(browser, 1)
+
+        btn_close = QPushButton("Close")
+        btn_close.setObjectName("PrimaryBtn")
+        btn_close.clicked.connect(dialog.accept)
+        lay.addWidget(btn_close)
+
+        dialog.setModal(True)
+        dialog.open()
+
     def _gather_options(self) -> dict:
         cat = self._active_category
         if cat == "video":
             return {
                 "mode": self.vid_mode.currentData(),
-                "target_mb": self.vid_target_mb.value(),
+                "target_size_val": self.vid_target_val.value(),
+                "target_size_unit": self.vid_target_unit.currentData(),
                 "resolution": self.vid_res.currentData(),
+                "fps": self.vid_fps.currentData(),
                 "quality": self.vid_qual.currentData(),
                 "format": self.vid_fmt.currentData(),
                 "audio_format": self.vid_aud_fmt.currentData(),
@@ -756,13 +913,15 @@ class MainWindow(QMainWindow):
                 "mode": self.aud_mode.currentData(),
                 "format": self.aud_fmt.currentData(),
                 "bitrate": self.aud_bitrate.currentData(),
-                "target_mb": self.aud_target_mb.value(),
+                "target_size_val": self.aud_target_val.value(),
+                "target_size_unit": self.aud_target_unit.currentData(),
             }
         if cat == "image":
             mode = self.img_mode.currentData()
             return {
                 "mode": mode,
-                "target_kb": self.img_target_kb.value(),
+                "target_size_val": self.img_target_val.value(),
+                "target_size_unit": self.img_target_unit.currentData(),
                 "format": self.img_size_fmt.currentData() if mode == "compress_size" else (
                     self.img_conv_fmt.currentData() if mode == "convert" else "same"
                 ),
