@@ -10,7 +10,7 @@ fonttools>=4.50.0
 numpy>=1.26.0
 opencv-python-headless>=4.10.0
 fire>=0.6.0
-mammoth>=1.8.0
+mammoth>=1.13.1
 markdown>=3.11.4
 pywin32>=312; sys_platform == "win32"
 pyinstaller>=6.22.3
