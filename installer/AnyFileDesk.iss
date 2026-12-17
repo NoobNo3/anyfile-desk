@@ -2,7 +2,7 @@
 ; Builds a compact, solid-compressed offline Windows installer
 
 #define MyAppName "AnyFile Desk"
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "1.1.1"
 #define MyAppPublisher "AnyFile Desk Contributors"
 #define MyAppURL "https://github.com/NoobNo3/anyfile-desk"
 #define MyAppExeName "AnyFileDesk.exe"
@@ -76,3 +76,4 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+
