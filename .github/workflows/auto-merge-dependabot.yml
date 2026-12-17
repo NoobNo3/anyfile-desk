@@ -1,41 +1,113 @@
 name: Auto-Merge Verified Dependabot PRs
 
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened]
+  workflow_run:
+    workflows: ["AnyFile Desk CI"]
+    types: [completed]
+  workflow_dispatch:
 
 permissions:
   contents: write
   pull-requests: write
 
+concurrency:
+  group: auto-merge-dependabot
+  cancel-in-progress: false
+
 jobs:
-  verify-and-merge:
-    if: github.actor == 'dependabot[bot]'
-    runs-on: windows-latest
+  merge-verified-dependabot:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.conclusion == 'success'
+      )
+    runs-on: ubuntu-latest
     steps:
-      - name: Checkout Dependabot PR commit
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-
-      - name: Verify app installs & unit tests pass
-        shell: pwsh
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install pytest
-          if (Test-Path "tests") {
-            pytest -q
-          }
-
-      - name: Auto squash-and-merge PR into main
+      - name: Merge verified Dependabot PR(s)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          TARGET_SHA: ${{ github.event.workflow_run.head_sha }}
+          REPO: ${{ github.repository }}
         run: |
-          gh pr merge "${{ github.event.pull_request.number }}" --squash --delete-branch
+          $prsJson = gh pr list --repo $env:REPO --state open --limit 30 --json number,title,author,headRefName,headRefOid,isDraft,mergeable,files,statusCheckRollup
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($prsJson)) {
+            Write-Host "[INFO] Could not list open PRs or none found."
+            exit 0
+          }
+
+          $prs = $prsJson | ConvertFrom-Json
+          $dependabotAuthors = @("dependabot", "dependabot[bot]", "app/dependabot")
+          $mergedAny = $false
+
+          foreach ($pr in $prs) {
+            $login = if ($pr.author -and $pr.author.login) { $pr.author.login.ToLower() } else { "" }
+            $branch = if ($pr.headRefName) { $pr.headRefName } else { "" }
+
+            # Strict safety check: ONLY touch non-draft Dependabot PRs on dependabot/* branches
+            if ($pr.isDraft) { continue }
+            if ($dependabotAuthors -notcontains $login) { continue }
+            if (-not $branch.StartsWith("dependabot/")) { continue }
+
+            $num = $pr.number
+            $title = $pr.title
+
+            # Never fail on workflow-file PRs (default GITHUB_TOKEN cannot modify .github/workflows/)
+            $touchesWorkflows = $false
+            if ($pr.files) {
+              foreach ($f in $pr.files) {
+                if ($f.path -match '^\.github/workflows/') {
+                  $touchesWorkflows = $true
+                  break
+                }
+              }
+            }
+            if ($touchesWorkflows) {
+              Write-Host "[SKIP] PR #$num ($title) modifies .github/workflows/ — merge manually in GitHub UI."
+              continue
+            }
+
+            # Verify AnyFile Desk CI passed for this PR
+            $ciPassed = $false
+            if ($env:EVENT_NAME -eq "workflow_run" -and $pr.headRefOid -eq $env:TARGET_SHA) {
+              $ciPassed = $true
+            } elseif ($pr.statusCheckRollup) {
+              $ciChecks = @($pr.statusCheckRollup | Where-Object {
+                ($_.workflowName -eq "AnyFile Desk CI") -or ($_.name -eq "test")
+              })
+              if ($ciChecks.Count -gt 0 -and ($ciChecks | Where-Object { $_.conclusion -eq "SUCCESS" }).Count -gt 0) {
+                $anyFailed = @($ciChecks | Where-Object {
+                  $_.status -ne "COMPLETED" -or $_.conclusion -notin @("SUCCESS", "NEUTRAL", "SKIPPED")
+                }).Count -gt 0
+                if (-not $anyFailed) {
+                  $ciPassed = $true
+                }
+              }
+            }
+
+            if (-not $ciPassed) {
+              Write-Host "[WAIT] PR #$num ($title) — waiting for AnyFile Desk CI to pass."
+              continue
+            }
+
+            if ($pr.mergeable -eq "CONFLICTING") {
+              Write-Host "[REBASE] PR #$num ($title) has a conflict; asking Dependabot to rebase."
+              gh pr comment $num --repo $env:REPO --body "@dependabot rebase" 2>$null | Out-Null
+              continue
+            }
+
+            Write-Host "[MERGE] Squash-merging verified Dependabot PR #$num ($title)..."
+            $mergeOut = gh pr merge $num --repo $env:REPO --squash --delete-branch 2>&1
+            if ($LASTEXITCODE -eq 0) {
+              Write-Host "[OK] Merged PR #$num cleanly!"
+              $mergedAny = $true
+            } else {
+              Write-Host "[INFO] Could not merge PR #$num right now (may need rebase after another merge): $mergeOut"
+            }
+          }
+
+          if (-not $mergedAny) {
+            Write-Host "[DONE] No eligible Dependabot PRs ready to merge right now."
+          }
