@@ -233,5 +233,139 @@ class TestAnyFileDeskEngines(unittest.TestCase):
         self.assertIn("AnyFile Desk", res_txt.primary_output.read_text(encoding="utf-8"))
 
 
+
+    def test_ffmpeg_probe_output_parsing(self):
+        from src.engines.video_engine import parse_ffmpeg_probe_output
+
+        sample_stderr = (
+            "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'clip.mp4':\n"
+            "  Duration: 00:03:50.27, start: 0.000000, bitrate: 361 kb/s\n"
+            "  Stream #0:0[0x1](und): Video: h264 (High), yuv420p(progressive), 1920x1080 [SAR 1:1 DAR 16:9], 30 fps\n"
+            "  Stream #0:1[0x2](und): Audio: aac, 48000 Hz, stereo, fltp, 128 kb/s\n"
+        )
+        info = parse_ffmpeg_probe_output(sample_stderr)
+        self.assertAlmostEqual(info["duration"], 230.27, places=2)
+        self.assertEqual(info["width"], 1920)
+        self.assertEqual(info["height"], 1080)
+
+    def test_docx_preserves_editable_text_validator(self):
+        from docx import Document
+        from src.engines.pdf_engine import _docx_preserves_editable_text
+
+        blank_docx = self.tmp / "blank.docx"
+        Document().save(str(blank_docx))
+        self.assertFalse(_docx_preserves_editable_text(blank_docx, source_text_chars=200, expected_pages=1))
+
+        good_docx = self.tmp / "good.docx"
+        d = Document()
+        d.add_paragraph("Test Report: AST (SGOT) 20.1 U/L and ALT (SGPT) 28.1 U/L within reference interval.")
+        d.save(str(good_docx))
+        self.assertTrue(_docx_preserves_editable_text(good_docx, source_text_chars=80, expected_pages=1))
+
+    def test_pdf_to_editable_docx_with_table_text_and_logo(self):
+        """Ensure digital PDFs with tables + logos convert to REAL editable Word tables & text, NOT flat images."""
+        try:
+            from reportlab.lib import colors
+            from reportlab.lib.pagesizes import letter
+            from reportlab.platypus import Image as RLImage, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+            from reportlab.lib.styles import getSampleStyleSheet
+        except ImportError:
+            self.skipTest("reportlab not installed in test environment")
+
+        from docx import Document
+
+        logo_path = self.tmp / "logo.png"
+        Image.new("RGB", (120, 40), (30, 90, 180)).save(logo_path, format="PNG")
+
+        pdf_path = self.tmp / "lab_report.pdf"
+        styles = getSampleStyleSheet()
+        story = [
+            RLImage(str(logo_path), width=90, height=30),
+            Spacer(1, 8),
+            Paragraph("<b>Test Report</b>", styles["Title"]),
+            Paragraph("Patient Summary: Routine Biochemistry Panel", styles["Normal"]),
+            Spacer(1, 8),
+            Table(
+                [
+                    ["Test Name", "Results", "Units", "Bio. Ref. Interval"],
+                    ["AST (SGOT)", "20.1", "U/L", "<35"],
+                    ["ALT (SGPT)", "28.1", "U/L", "<35"],
+                    ["Bilirubin Total", "0.69", "mg/dL", "0.30 - 1.20"],
+                ],
+                style=TableStyle([
+                    ("GRID", (0, 0), (-1, -1), 0.75, colors.grey),
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey),
+                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ]),
+            ),
+            Spacer(1, 12),
+            Paragraph("If test results are alarming, please consult your doctor immediately.", styles["Normal"]),
+        ]
+        SimpleDocTemplate(str(pdf_path), pagesize=letter).build(story)
+
+        # Test via PDF tab AND via Document tab
+        for label, res in (
+            ("pdf_tab", process_pdf(pdf_path, self.tmp, {"mode": "to_docx"})),
+            ("doc_tab", process_document(pdf_path, self.tmp, {"format": "docx"})),
+        ):
+            self.assertTrue(res.success, f"{label}: {res.message}")
+            doc = Document(str(res.primary_output))
+
+            # Must contain REAL editable tables & REAL editable paragraph text!
+            self.assertGreaterEqual(len(doc.tables), 1, f"{label}: expected editable Word table")
+            table_text = " ".join(
+                cell.text for tbl in doc.tables for row in tbl.rows for cell in row.cells
+            )
+            para_text = "\n".join(p.text for p in doc.paragraphs)
+
+            self.assertIn("AST (SGOT)", table_text)
+            self.assertIn("20.1", table_text)
+            self.assertIn("Bilirubin Total", table_text)
+            self.assertIn("Test Report", para_text)
+            self.assertIn("alarming", para_text)
+            # Table values should NOT be duplicated in plain paragraphs
+            self.assertNotIn("Bilirubin Total", para_text)
+
+
+
+    def test_release_notes_itemized_generation(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("release_notes", Path("scripts/release_notes.py"))
+        rn = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rn)
+
+        # 1. Curated src/whats_new.py entries produce grouped, individual bullets (never a lumped summary)
+        assets_dir = self.tmp / "rel_assets"
+        assets_dir.mkdir()
+        (assets_dir / "AnyFileDesk-Installer-v1.1.2-x64.exe").write_bytes(b"exe" * 500)
+        (assets_dir / "AnyFileDesk-Portable-v1.1.2-x64.zip").write_bytes(b"zip" * 500)
+        out_md = self.tmp / "release_notes.md"
+
+        rn.generate_release_notes(
+            prev_tag="",
+            new_tag="v1.1.2",
+            assets_dir=assets_dir,
+            output_path=out_md,
+            whats_new_path=Path("src/whats_new.py"),
+        )
+        md = out_md.read_text(encoding="utf-8")
+        self.assertIn("### 🐛 Bug Fixes", md)
+        self.assertIn("### 🎨 UI & UX Improvements", md)
+        self.assertIn("### ⚡ Size & Performance", md)
+        self.assertIn("True Editable PDF to Word (.docx) Conversion", md)
+        self.assertIn("Moved What's New Beside Check for Updates in About", md)
+        self.assertIn("Removed Redundant Select Components Screen From Installer", md)
+        self.assertNotIn("Bug Hunter upgrade", md)
+
+        # 2. Multi-bullet commit body expansion works when whats_new.py wasn't touched
+        bullets = rn.parse_commit_body_bullets(
+            "- [bug] Fixed crash on empty PDF: Now returns a clear message.\n"
+            "- [ui] Added keyboard shortcut — Press Ctrl+O to add files quickly.\n"
+        )
+        self.assertEqual(len(bullets), 2)
+        self.assertEqual(bullets[0][0], "bug")
+        self.assertEqual(bullets[1][0], "ui")
+
+
 if __name__ == "__main__":
     unittest.main()

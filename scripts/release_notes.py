@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Generate Vela Player-style GitHub release notes, update README download links, and notify issues."""
+"""Generate detailed, itemized Vela-style GitHub release notes, update README download links, and notify issues."""
 
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
 import os
@@ -19,6 +20,15 @@ from typing import Any
 REPO = os.environ.get("GITHUB_REPOSITORY", "NoobNo3/anyfile-desk")
 TOKEN = os.environ.get("GITHUB_TOKEN", "")
 API_BASE = f"https://api.github.com/repos/{REPO}"
+
+SECTION_HEADERS: list[tuple[str, str]] = [
+    ("bug", "### 🐛 Bug Fixes"),
+    ("feature", "### ✨ New Features"),
+    ("ui", "### 🎨 UI & UX Improvements"),
+    ("perf", "### ⚡ Size & Performance"),
+    ("other", "### 🔧 Other Improvements"),
+    ("deps", "### 📦 Dependencies & Build Engines"),
+]
 
 
 def run_git(args: list[str]) -> str:
@@ -86,6 +96,94 @@ def get_commits(prev_tag: str) -> list[dict[str, str]]:
     return commits
 
 
+def file_changed_since_tag(prev_tag: str, rel_path: str) -> bool:
+    if not prev_tag:
+        return True
+    out = run_git(["diff", "--name-only", f"{prev_tag}..HEAD", "--", rel_path])
+    return bool(out.strip())
+
+
+def load_whats_new_entries(whats_new_path: Path) -> list[dict[str, Any]]:
+    """Safely parse WHATS_NEW_ENTRIES or WHATS_NEW_HIGHLIGHTS from src/whats_new.py via AST."""
+    if not whats_new_path.is_file():
+        return []
+    try:
+        tree = ast.parse(whats_new_path.read_text(encoding="utf-8", errors="replace"))
+    except Exception:
+        return []
+
+    raw_entries = None
+    fallback_highlights = None
+
+    for node in tree.body:
+        target_name = None
+        value_node = None
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            target_name = node.target.id
+            value_node = node.value
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            target_name = node.targets[0].id
+            value_node = node.value
+
+        if target_name == "WHATS_NEW_ENTRIES" and value_node is not None:
+            try:
+                raw_entries = ast.literal_eval(value_node)
+            except Exception:
+                pass
+        elif target_name == "WHATS_NEW_HIGHLIGHTS" and value_node is not None:
+            try:
+                fallback_highlights = ast.literal_eval(value_node)
+            except Exception:
+                pass
+
+    items: list[dict[str, Any]] = []
+    if isinstance(raw_entries, (list, tuple)):
+        for row in raw_entries:
+            if isinstance(row, (list, tuple)) and len(row) >= 3:
+                cat = str(row[0]).strip().lower()
+                title = str(row[1]).strip()
+                desc = str(row[2]).strip()
+                if cat not in {"bug", "feature", "ui", "perf", "other", "deps"}:
+                    cat, _ = pick_category(title, [])
+                if title:
+                    items.append({
+                        "cat": cat,
+                        "emoji": emoji_for_category(cat),
+                        "title": title,
+                        "description": desc,
+                        "issue_num": None,
+                        "ref_md": "",
+                        "details": [],
+                    })
+    elif isinstance(fallback_highlights, (list, tuple)):
+        for row in fallback_highlights:
+            if isinstance(row, (list, tuple)) and len(row) >= 2:
+                title = str(row[0]).strip()
+                desc = str(row[1]).strip()
+                cat, emoji = pick_category(f"{title} {desc}", [])
+                if title:
+                    items.append({
+                        "cat": cat,
+                        "emoji": emoji,
+                        "title": title,
+                        "description": desc,
+                        "issue_num": None,
+                        "ref_md": "",
+                        "details": [],
+                    })
+    return items
+
+
+def emoji_for_category(cat: str) -> str:
+    return {
+        "bug": "🐛",
+        "feature": "✨",
+        "ui": "🎨",
+        "perf": "⚡",
+        "deps": "📦",
+    }.get(cat, "🔧")
+
+
 def extract_issue_numbers(commits: list[dict[str, str]]) -> list[int]:
     found: set[int] = set()
     ref_re = re.compile(r"(?:refs?|fixes|closes|resolves|issue)?\s*#(\d+)", re.IGNORECASE)
@@ -108,24 +206,61 @@ def pick_category(title: str, labels: list[str]) -> tuple[str, str]:
 
     if "dependencies" in lbls or "github-actions" in lbls or low.startswith(("deps:", "bump ", "chore(deps)")):
         return ("deps", "📦")
-    if any(k in low for k in ("startup", "faster", "speed", "performance", "memory", "optimiz", "shrink", "size")) or "performance" in lbls or low.startswith("perf"):
+    if "bug" in lbls or low.startswith(("fix", "bug")) or any(k in low for k in ("crash", "blank", "error", "broken", "non-editable")):
+        return ("bug", "🐛")
+    if any(k in low for k in ("startup", "faster", "speed", "performance", "memory", "optimiz", "shrink", "smaller", "size", "ffprobe", "compress")) or "performance" in lbls or low.startswith("perf"):
         return ("perf", "⚡")
-    if any(k in low for k in ("ui", "ux", "icon", "theme", "dark mode", "checkbox", "tick", "layout", "tooltip", "info button", "about", "what's new")) and "bug" not in lbls:
+    if any(k in low for k in ("ui", "ux", "icon", "theme", "dark mode", "checkbox", "tick", "layout", "tooltip", "info button", "about", "what's new", "wizard", "installer screen", "button")) and "bug" not in lbls:
         return ("ui", "🎨")
     if "enhancement" in lbls or "feature" in lbls or low.startswith(("feat", "add ", "support ")):
         return ("feature", "✨")
-    if "bug" in lbls or low.startswith(("fix", "bug")):
-        return ("bug", "🐛")
     return ("other", "🔧")
 
 
 def clean_title(text: str) -> str:
-    text = re.sub(r"^\[(?:Bug|Feature|Enhancement|Fix)\]\s*", "", text, flags=re.IGNORECASE).strip()
-    text = re.sub(r"^(?:feat|fix|chore|perf|docs|refactor|deps|ci)(?:\([^)]+\))?:\s*", "", text, flags=re.IGNORECASE).strip()
+    text = re.sub(r"^\[(?:Bug|Feature|Enhancement|Fix|UI|UX|Perf)\]\s*", "", text, flags=re.IGNORECASE).strip()
+    text = re.sub(r"^(?:feat|fix|chore|perf|docs|refactor|deps|ci|ui|ux)(?:\([^)]+\))?:\s*", "", text, flags=re.IGNORECASE).strip()
     text = re.sub(r"\s*\(#\d+\)\s*$", "", text).strip()
     if text:
         text = text[0].upper() + text[1:]
     return text
+
+
+def parse_commit_body_bullets(body: str) -> list[tuple[str, str, str]]:
+    """Expand structured bullet points from a commit body into (category, title, description) tuples."""
+    if not body:
+        return []
+    parsed: list[tuple[str, str, str]] = []
+    for raw_line in body.splitlines():
+        line = raw_line.strip()
+        if not re.match(r"^[-*•]\s+", line):
+            continue
+        content = re.sub(r"^[-*•]\s+", "", line).strip()
+        if not content or len(content) < 8:
+            continue
+        # Optional explicit prefix like "[bug] Title: description" or "fix: Title — description"
+        cat_override = None
+        m_tag = re.match(r"^\[(bug|fix|ui|ux|perf|feature|feat)\]\s*(.+)$", content, flags=re.IGNORECASE)
+        if m_tag:
+            tag = m_tag.group(1).lower()
+            content = m_tag.group(2).strip()
+            cat_override = {"bug": "bug", "fix": "bug", "ui": "ui", "ux": "ui", "perf": "perf", "feature": "feature", "feat": "feature"}[tag]
+
+        # Split "Title — Description" or "Title: Description"
+        title, desc = content, ""
+        for sep in (" — ", " -- ", " - ", ": "):
+            if sep in content:
+                left, right = content.split(sep, 1)
+                if 3 <= len(left.strip()) <= 95 and len(right.strip()) >= 8:
+                    title = left.strip().strip("*")
+                    desc = right.strip()
+                    break
+
+        cat = cat_override or pick_category(f"{title} {desc}", [])[0]
+        title = clean_title(title)
+        if title:
+            parsed.append((cat, title, desc))
+    return parsed
 
 
 def sha256_file(path: Path) -> str:
@@ -157,7 +292,11 @@ def find_staged_assets(assets_dir: Path) -> tuple[Path | None, Path | None, list
     return installer_file, portable_file, all_assets
 
 
-def build_changelog_items(commits: list[dict[str, str]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def build_changelog_items(
+    commits: list[dict[str, str]],
+    prev_tag: str = "",
+    whats_new_path: Path | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     issue_nums = extract_issue_numbers(commits)
     issues_map: dict[int, dict[str, Any]] = {}
     pr_to_issues: dict[int, list[int]] = {}
@@ -181,21 +320,39 @@ def build_changelog_items(commits: list[dict[str, str]]) -> tuple[list[dict[str,
     items: list[dict[str, Any]] = []
     seen_titles: set[str] = set()
 
+    # 1. Prefer curated itemized entries from src/whats_new.py whenever it was updated in this release!
+    curated_used = False
+    wn_file = whats_new_path or Path("src/whats_new.py")
+    if wn_file.is_file() and (not prev_tag or file_changed_since_tag(prev_tag, "src/whats_new.py")):
+        curated = load_whats_new_entries(wn_file)
+        if curated:
+            curated_used = True
+            for entry in curated:
+                key = entry["title"].lower()
+                if key not in seen_titles:
+                    seen_titles.add(key)
+                    items.append(entry)
+
+    # 2. Always include linked GitHub issues (so community issue links never get missed)
     for num, issue in sorted(issues_map.items()):
         labels = [l["name"] for l in issue.get("labels", []) if isinstance(l, dict)]
         raw_title = issue.get("title", f"Issue #{num}")
         cat, emoji = pick_category(raw_title, labels)
         title = clean_title(raw_title)
+        if title.lower() in seen_titles:
+            continue
         seen_titles.add(title.lower())
         items.append({
             "cat": cat,
             "emoji": emoji,
             "title": title,
+            "description": "",
             "issue_num": num,
             "ref_md": f"([#{num}](https://github.com/{REPO}/issues/{num}))",
             "details": [],
         })
 
+    # 3. Expand commits if curated What's New wasn't updated in this release (or for extra dep bumps)
     deps_updates: list[str] = []
     for c in commits:
         subj = c["subject"]
@@ -206,14 +363,37 @@ def build_changelog_items(commits: list[dict[str, str]]) -> tuple[list[dict[str,
             continue
 
         cat, emoji = pick_category(subj, [])
+        if cat == "deps":
+            t = clean_title(subj)
+            if t:
+                deps_updates.append(t)
+            continue
+
+        if curated_used:
+            # Avoid duplicating the raw batch commit title on top of the curated itemized list!
+            continue
+
+        # Expand bullet points inside multi-item commit bodies instead of printing one lumped headline!
+        body_bullets = parse_commit_body_bullets(c.get("body", ""))
+        if body_bullets:
+            for b_cat, b_title, b_desc in body_bullets:
+                if b_title.lower() in seen_titles:
+                    continue
+                seen_titles.add(b_title.lower())
+                items.append({
+                    "cat": b_cat,
+                    "emoji": emoji_for_category(b_cat),
+                    "title": b_title,
+                    "description": b_desc,
+                    "issue_num": None,
+                    "ref_md": "",
+                    "details": [],
+                })
+            continue
+
         title = clean_title(subj)
         if not title or title.lower() in seen_titles:
             continue
-
-        if cat == "deps":
-            deps_updates.append(title)
-            continue
-
         seen_titles.add(title.lower())
         pr_ref = ""
         for r in refs:
@@ -223,6 +403,7 @@ def build_changelog_items(commits: list[dict[str, str]]) -> tuple[list[dict[str,
             "cat": cat,
             "emoji": emoji,
             "title": title,
+            "description": "",
             "issue_num": None,
             "ref_md": pr_ref,
             "details": [],
@@ -233,19 +414,24 @@ def build_changelog_items(commits: list[dict[str, str]]) -> tuple[list[dict[str,
             "cat": "deps",
             "emoji": "📦",
             "title": "Updated core libraries & build engines",
+            "description": "",
             "issue_num": None,
             "ref_md": "",
             "details": deps_updates[:10],
         })
 
-    order = {"feature": 0, "perf": 1, "ui": 2, "bug": 3, "other": 4, "deps": 5}
-    items.sort(key=lambda x: (order.get(x["cat"], 9), x["title"].lower()))
     return items, list(issues_map.values())
 
 
-def generate_release_notes(prev_tag: str, new_tag: str, assets_dir: Path, output_path: Path) -> None:
+def generate_release_notes(
+    prev_tag: str,
+    new_tag: str,
+    assets_dir: Path,
+    output_path: Path,
+    whats_new_path: Path | None = None,
+) -> None:
     commits = get_commits(prev_tag)
-    items, _ = build_changelog_items(commits)
+    items, _ = build_changelog_items(commits, prev_tag=prev_tag, whats_new_path=whats_new_path)
 
     ver_clean = new_tag.lstrip("v")
     lines: list[str] = []
@@ -253,11 +439,22 @@ def generate_release_notes(prev_tag: str, new_tag: str, assets_dir: Path, output
     lines.append("")
 
     if items:
-        for item in items:
-            ref_part = f" {item['ref_md']}" if item["ref_md"] else ""
-            lines.append(f"* {item['emoji']} **{item['title']}**{ref_part}")
-            for sub in item.get("details", []):
-                lines.append(f"  * {sub}")
+        wrote_any_section = False
+        for cat_key, header_md in SECTION_HEADERS:
+            cat_items = [it for it in items if it.get("cat") == cat_key]
+            if not cat_items:
+                continue
+            if wrote_any_section:
+                lines.append("")
+            lines.append(header_md)
+            lines.append("")
+            for item in cat_items:
+                ref_part = f" {item['ref_md']}" if item.get("ref_md") else ""
+                desc_part = f" — {item['description']}" if item.get("description") else ""
+                lines.append(f"* **{item['title']}**{ref_part}{desc_part}")
+                for sub in item.get("details", []):
+                    lines.append(f"  * {sub}")
+            wrote_any_section = True
     else:
         lines.append("* 🔧 **Maintenance & stability improvements** — Routine updates and internal refinements.")
 
@@ -305,13 +502,13 @@ def generate_release_notes(prev_tag: str, new_tag: str, assets_dir: Path, output
     if prev_tag:
         lines.append(
             f"**Full Changelog:** [`{prev_tag}...{new_tag}`](https://github.com/{REPO}/compare/{prev_tag}...{new_tag}) · "
-            f"Built with Python, PySide6, FFmpeg & qpdf (100% offline)."
+            f"Built with Python, PySide6, FFmpeg & qpdf (offline)."
         )
     else:
-        lines.append("Built with Python, PySide6, FFmpeg & qpdf (100% offline).")
+        lines.append("Built with Python, PySide6, FFmpeg & qpdf (offline).")
 
     output_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"[ok] Wrote Vela-style release notes to {output_path}")
+    print(f"[ok] Wrote itemized Vela-style release notes to {output_path}")
 
 
 def update_readme_downloads(readme_path: Path, new_tag: str, assets_dir: Path) -> bool:
@@ -360,7 +557,7 @@ def notify_issues(prev_tag: str, new_tag: str) -> None:
         return
 
     commits = get_commits(prev_tag)
-    _, issues = build_changelog_items(commits)
+    _, issues = build_changelog_items(commits, prev_tag=prev_tag)
     if not issues:
         print("[info] No linked issues found in this release range.")
         return

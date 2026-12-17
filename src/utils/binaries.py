@@ -162,13 +162,10 @@ def get_engine_status() -> list[tuple[str, bool, str]]:
     ffmpeg = find_ffmpeg()
     ff_ver = detect_ffmpeg_version() if ffmpeg else ""
     status.append((
-        "FFmpeg (Video & Audio)",
+        "FFmpeg (Video, Audio & Media Analysis)",
         bool(ffmpeg),
         f"v{ff_ver} — {ffmpeg}" if ffmpeg else "Not found (run fetch_engines.ps1 or reinstall)",
     ))
-
-    ffprobe = find_ffprobe()
-    status.append(("FFprobe (Media Analysis)", bool(ffprobe), ffprobe or "Not found"))
 
     try:
         import PIL

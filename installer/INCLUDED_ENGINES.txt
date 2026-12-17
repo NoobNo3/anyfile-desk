@@ -1,5 +1,5 @@
 ======================================================================
-  AnyFile Desk - Included Open-Source Engines (100% Offline & Safe)
+  AnyFile Desk - Included Open-Source Engines (Offline & Safe)
 ======================================================================
 
 To convert and compress every file type directly on your PC with zero
@@ -11,21 +11,23 @@ components automatically:
      images (Pillow, img2pdf), PDFs (pypdf, PDFium, pdfplumber), and
      documents (python-docx, Mammoth, Markdown).
 
-2. FFmpeg & FFprobe (GPL-3.0 - Official GyanD Windows Build)
-   - Industry-standard, 100% legal open-source multimedia engine used
-     by VLC, OBS Studio, and YouTube.
-   - Powers all offline Video & Audio conversion, 2-pass target-size
-     compression, resolution scaling, and audio extraction.
+2. FFmpeg (GPL-3.0 - Official GyanD Windows Build)
+   - Industry-standard, legal open-source multimedia engine used by
+     VLC, OBS Studio, and YouTube.
+   - Powers all offline Video & Audio conversion, media analysis,
+     2-pass target-size compression, resolution scaling, and audio
+     extraction.
 
 3. qpdf (Apache-2.0 - Official qpdf Windows Build)
    - Trusted open-source structural PDF engine.
    - Powers lossless PDF optimization, stream recompression, and
-     automatic unlocking of copy-restricted PDFs for reliable DOCX
+     automatic unlocking of copy-restricted PDFs for editable DOCX
      conversion.
 
 ----------------------------------------------------------------------
 Privacy & Safety Guarantee:
-- All engines are required so every feature works offline right away.
-- 100% open source, zero ads, zero telemetry, zero cloud uploads.
+- All engines are installed automatically so every feature works
+  offline right away.
+- Open source, zero ads, zero telemetry, zero cloud uploads.
 - Full license details are installed in THIRD_PARTY_LICENSES.txt.
 ----------------------------------------------------------------------

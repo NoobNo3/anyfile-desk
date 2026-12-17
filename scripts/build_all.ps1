@@ -114,10 +114,11 @@ if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) {
 }
 
 $BinDir = Join-Path $ProjectRoot "vendor\bin"
-foreach ($reqBin in @("ffmpeg.exe", "ffprobe.exe", "qpdf.exe")) {
-    if (-not (Test-Path (Join-Path $BinDir $reqBin))) {
-        throw "Required engine binary missing after fetch: vendor\bin\$reqBin"
-    }
+if (-not (Test-Path (Join-Path $BinDir "ffmpeg.exe"))) {
+    throw "Required engine binary missing after fetch: vendor\bin\ffmpeg.exe"
+}
+if (-not (Test-Path (Join-Path $BinDir "qpdf\qpdf.exe")) -and -not (Test-Path (Join-Path $BinDir "qpdf.exe"))) {
+    throw "Required engine binary missing after fetch: vendor\bin\qpdf\qpdf.exe"
 }
 Write-Host "[Step 3/5] External engines verified in vendor\bin." -ForegroundColor Green
 

@@ -14,11 +14,52 @@ from src.engines.base import CancelledError, ConversionResult, ProgressCallback
 from src.utils.binaries import find_ffmpeg, find_ffprobe
 from src.utils.subprocess_helper import no_window_kwargs, run_silent
 
+_DURATION_RE = re.compile(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)")
+_VIDEO_RES_RE = re.compile(r",\s*(\d{2,5})x(\d{2,5})(?:[\s,\[])")
+
+
+def parse_ffmpeg_probe_output(text: str) -> dict:
+    """Parse media duration (seconds) and video width/height from `ffmpeg -i` stderr output."""
+    info = {"duration": 0.0, "width": 0, "height": 0}
+    if not text:
+        return info
+
+    m_dur = _DURATION_RE.search(text)
+    if m_dur:
+        try:
+            hrs = int(m_dur.group(1))
+            mins = int(m_dur.group(2))
+            secs = float(m_dur.group(3))
+            info["duration"] = hrs * 3600.0 + mins * 60.0 + secs
+        except ValueError:
+            pass
+
+    for line in text.splitlines():
+        if "Video:" in line:
+            m_res = _VIDEO_RES_RE.search(line)
+            if m_res:
+                info["width"] = int(m_res.group(1))
+                info["height"] = int(m_res.group(2))
+                break
+
+    return info
+
 
 def probe_media(file_path: Path) -> dict:
-    """Read duration (seconds) and resolution using ffprobe silently."""
-    ffprobe = find_ffprobe()
+    """Read duration (seconds) and resolution using bundled ffmpeg.exe (no ffprobe.exe required)."""
     info = {"duration": 0.0, "width": 0, "height": 0}
+
+    ffmpeg = find_ffmpeg()
+    if ffmpeg:
+        # `ffmpeg -hide_banner -i <file>` exits non-zero because no output is given,
+        # while printing complete Duration & Stream metadata to stderr in ~40 ms.
+        _, out, err = run_silent([ffmpeg, "-hide_banner", "-i", str(file_path)], timeout=15)
+        parsed = parse_ffmpeg_probe_output(f"{out}\n{err}")
+        if parsed["duration"] > 0 or parsed["width"] > 0:
+            return parsed
+
+    # Optional fallback if ffprobe exists on system PATH
+    ffprobe = find_ffprobe()
     if not ffprobe:
         return info
 
@@ -203,14 +244,19 @@ def process_video(
 
         elif mode == "compress_res":
             res = int(options.get("resolution", 720))
+            fps = int(options.get("fps", 0) or 0)
             crf_map = {"high": "20", "balanced": "23", "small": "28"}
             crf = crf_map.get(options.get("quality", "balanced"), "23")
-            out_path = unique_output_path(output_dir, input_path.stem, f"_{res}p", ".mp4")
+            vf = f"scale=-2:'min({res},ih)'"
+            if fps > 0:
+                vf = f"{vf},fps={fps}"
+            suffix = f"_{res}p_{fps}fps" if fps > 0 else f"_{res}p"
+            out_path = unique_output_path(output_dir, input_path.stem, suffix, ".mp4")
             rc, err = _run_ffmpeg_with_progress(
                 ffmpeg,
                 [
                     "-i", str(input_path),
-                    "-vf", f"scale=-2:'min({res},ih)'",
+                    "-vf", vf,
                     "-c:v", "libx264", "-crf", crf, "-preset", "medium",
                     "-c:a", "aac", "-b:a", "128k",
                     "-movflags", "+faststart",
@@ -243,7 +289,6 @@ def process_video(
                     str(out_path),
                 ]
             else:
-                # mp4, mkv, mov
                 args = [
                     "-i", str(input_path),
                     "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
@@ -266,7 +311,6 @@ def process_video(
             if fmt == "mp3":
                 args = ["-i", str(input_path), "-vn", "-c:a", "libmp3lame", "-q:a", "2", str(out_path)]
             elif fmt == "m4a":
-                # Try fast lossless copy first; fall back to AAC re-encode if codec is incompatible
                 rc_copy, _ = _run_ffmpeg_with_progress(
                     ffmpeg,
                     ["-i", str(input_path), "-vn", "-c:a", "copy", str(out_path)],

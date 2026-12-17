@@ -4,19 +4,28 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $BinDir      = Join-Path $ProjectRoot "vendor\bin"
+$QpdfDir     = Join-Path $BinDir "qpdf"
 
 if (-not (Test-Path $BinDir)) {
     New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
 }
+if (-not (Test-Path $QpdfDir)) {
+    New-Item -ItemType Directory -Path $QpdfDir -Force | Out-Null
+}
 
-# 1. Fetch official FFmpeg Essentials (GitHub mirror first, gyan.dev & BtbN fallbacks)
-$ffmpegExe  = Join-Path $BinDir "ffmpeg.exe"
-$ffprobeExe = Join-Path $BinDir "ffprobe.exe"
+# Clean up legacy ffprobe.exe so builds stay ~45-55 MB smaller (ffmpeg.exe handles media probing natively)
+$legacyFfprobe = Join-Path $BinDir "ffprobe.exe"
+if (Test-Path $legacyFfprobe) {
+    Remove-Item -Path $legacyFfprobe -Force -ErrorAction SilentlyContinue
+}
 
-if ((Test-Path $ffmpegExe) -and (Test-Path $ffprobeExe)) {
-    Write-Host "[OK] FFmpeg and FFprobe already present in vendor\bin." -ForegroundColor Green
+# 1. Fetch official FFmpeg Essentials (ffmpeg.exe ONLY - no redundant 144 MB ffprobe.exe)
+$ffmpegExe = Join-Path $BinDir "ffmpeg.exe"
+
+if (Test-Path $ffmpegExe) {
+    Write-Host "[OK] FFmpeg already present in vendor\bin." -ForegroundColor Green
 } else {
-    Write-Host "[1/2] Downloading official FFmpeg Release Essentials (~114 MB)..." -ForegroundColor Cyan
+    Write-Host "[1/2] Downloading official FFmpeg Release Essentials..." -ForegroundColor Cyan
     $ffZip = Join-Path $env:TEMP "anyfiledesk_ffmpeg_essentials.zip"
     $ffMirrors = @(
         "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip",
@@ -44,13 +53,14 @@ if ((Test-Path $ffmpegExe) -and (Test-Path $ffprobeExe)) {
         throw "Failed to download FFmpeg from all mirrors."
     }
 
-    Write-Host "    Extracting ffmpeg.exe and ffprobe.exe..." -ForegroundColor Cyan
+    Write-Host "    Extracting ffmpeg.exe (skipping redundant ffprobe/ffplay to keep installer compact)..." -ForegroundColor Cyan
     $zip = [System.IO.Compression.ZipFile]::OpenRead($ffZip)
     try {
         foreach ($entry in $zip.Entries) {
-            if ($entry.Name -eq "ffmpeg.exe" -or $entry.Name -eq "ffprobe.exe") {
+            if ($entry.Name -eq "ffmpeg.exe") {
                 $target = Join-Path $BinDir $entry.Name
                 [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target, $true)
+                break
             }
         }
     } finally {
@@ -58,18 +68,18 @@ if ((Test-Path $ffmpegExe) -and (Test-Path $ffprobeExe)) {
     }
     Remove-Item $ffZip -Force -ErrorAction SilentlyContinue
 
-    if ((Test-Path $ffmpegExe) -and (Test-Path $ffprobeExe)) {
+    if (Test-Path $ffmpegExe) {
         Write-Host "[OK] FFmpeg ready in vendor\bin." -ForegroundColor Green
     } else {
-        throw "Failed to extract ffmpeg.exe and ffprobe.exe."
+        throw "Failed to extract ffmpeg.exe."
     }
 }
 
-# 2. Fetch official qpdf Windows 64-bit build (GitHub releases)
-$qpdfExe = Join-Path $BinDir "qpdf.exe"
+# 2. Fetch official qpdf Windows 64-bit build into vendor\bin\qpdf\
+$qpdfExe = Join-Path $QpdfDir "qpdf.exe"
 
 if (Test-Path $qpdfExe) {
-    Write-Host "[OK] qpdf already present in vendor\bin." -ForegroundColor Green
+    Write-Host "[OK] qpdf already present in vendor\bin\qpdf." -ForegroundColor Green
 } else {
     Write-Host "[2/2] Downloading official qpdf for Windows..." -ForegroundColor Cyan
     $qpdfZip = Join-Path $env:TEMP "anyfiledesk_qpdf.zip"
@@ -115,12 +125,12 @@ if (Test-Path $qpdfExe) {
         throw "Failed to download qpdf from all mirrors."
     }
 
-    Write-Host "    Extracting qpdf.exe and required DLLs..." -ForegroundColor Cyan
+    Write-Host "    Extracting qpdf.exe and required DLLs into vendor\bin\qpdf..." -ForegroundColor Cyan
     $zip = [System.IO.Compression.ZipFile]::OpenRead($qpdfZip)
     try {
         foreach ($entry in $zip.Entries) {
-            if (($entry.FullName -match "(^|/)bin/") -and ($entry.Name -match "\.(exe|dll)$")) {
-                $target = Join-Path $BinDir $entry.Name
+            if (($entry.FullName -match "(^|/)bin/") -and ($entry.Name -match "^(qpdf\.exe|.*\.dll)$")) {
+                $target = Join-Path $QpdfDir $entry.Name
                 [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target, $true)
             }
         }
@@ -129,11 +139,16 @@ if (Test-Path $qpdfExe) {
     }
     Remove-Item $qpdfZip -Force -ErrorAction SilentlyContinue
 
+    # Clean up any stray legacy qpdf files left directly in vendor\bin\ from earlier runs
+    Get-ChildItem -Path $BinDir -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -ne "ffmpeg.exe" } |
+        Remove-Item -Force -ErrorAction SilentlyContinue
+
     if (Test-Path $qpdfExe) {
-        Write-Host "[OK] qpdf ready in vendor\bin." -ForegroundColor Green
+        Write-Host "[OK] qpdf ready in vendor\bin\qpdf." -ForegroundColor Green
     } else {
         throw "Failed to extract qpdf.exe."
     }
 }
 
-Write-Host "[DONE] All external engines are ready in vendor\bin." -ForegroundColor Green
+Write-Host "[DONE] Compact external engines (ffmpeg.exe + qpdf) are ready in vendor\bin." -ForegroundColor Green

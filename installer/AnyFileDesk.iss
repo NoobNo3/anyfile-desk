@@ -2,7 +2,7 @@
 ; Builds a compact, solid-compressed offline Windows installer
 
 #define MyAppName "AnyFile Desk"
-#define MyAppVersion "1.1.1"
+#define MyAppVersion "1.1.2"
 #define MyAppPublisher "AnyFile Desk Contributors"
 #define MyAppURL "https://github.com/NoobNo3/anyfile-desk"
 #define MyAppExeName "AnyFileDesk.exe"
@@ -44,29 +44,20 @@ RestartApplications=no
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
-[Types]
-Name: "full"; Description: "Complete Offline Installation (All Engines Included)"
-
-[Components]
-Name: "core"; Description: "AnyFile Desk Core - Desktop UI, Image, PDF & Document Engines (Required)"; Types: full; Flags: fixed
-Name: "ffmpeg"; Description: "FFmpeg Engine - Offline Video & Audio Conversion/Compression (Required)"; Types: full; Flags: fixed
-Name: "qpdf"; Description: "qpdf Engine - Offline PDF Optimizer & Unlocker (Required)"; Types: full; Flags: fixed
-
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
 ; Core PyInstaller app bundle
-Source: "..\dist\AnyFileDesk\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: core
-Source: "..\THIRD_PARTY_LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion; Components: core
-Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion; Components: core
+Source: "..\dist\AnyFileDesk\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\THIRD_PARTY_LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
-; Bundled FFmpeg binaries (external GPL v3 CLI subprocesses)
-Source: "..\vendor\bin\ffmpeg.exe"; DestDir: "{app}\bin"; Flags: ignoreversion skipifsourcedoesntexist; Components: ffmpeg
-Source: "..\vendor\bin\ffprobe.exe"; DestDir: "{app}\bin"; Flags: ignoreversion skipifsourcedoesntexist; Components: ffmpeg
+; Bundled FFmpeg binary (external GPL v3 CLI subprocess - handles encoding and media probing)
+Source: "..\vendor\bin\ffmpeg.exe"; DestDir: "{app}\bin"; Flags: ignoreversion skipifsourcedoesntexist
 
 ; Bundled qpdf binaries + DLLs (external Apache 2.0 CLI subprocess)
-Source: "..\vendor\bin\qpdf\*"; DestDir: "{app}\bin\qpdf"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Components: qpdf
+Source: "..\vendor\bin\qpdf\*"; DestDir: "{app}\bin\qpdf"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
@@ -76,4 +67,3 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
-

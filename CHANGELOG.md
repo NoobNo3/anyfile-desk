@@ -2,6 +2,15 @@
 
 All notable changes to **AnyFile Desk** will be documented in this file.
 
+## [1.1.2] - 2026-12-17
+### Fixed
+- **True Editable PDF to Word (.docx):** Rebuilt the PDF to DOCX converter so digital PDFs, tables, and reports convert into real, editable Word paragraphs and formatted Word tables (with cropped inline logos/barcodes) instead of flat images. Strictly validates external Word/LibreOffice outputs so blank outputs are rejected, and reserves full-page visual fallback strictly for genuinely scanned image-only pages.
+- **Much Smaller Windows Installer & Portable Build:** Removed the redundant 144 MB `ffprobe.exe` binary by probing media metadata directly through `ffmpeg.exe`, pruned unused PySide6/Qt6 DLLs and translation packs in `AnyFileDesk.spec`, and fixed `qpdf` staging into `vendor/bin/qpdf/`.
+
+### Improved
+- **About Window Layout:** Moved the **What's new** button right beside **Check for updates** inside the Software Updates card.
+- **Cleaner Windows Installer Wizard:** Completely removed the redundant **Select Components** wizard page (all offline engines install automatically) and removed unnecessary `100%` phrasing from `INCLUDED_ENGINES.txt`.
+
 ## [1.1.0] - 2026-12-17
 ### Added
 - **Vela-Style About Window & 1-Click Auto-Updater:** Displays live app and bundled engine versions (Python, PySide6/Qt, FFmpeg, qpdf, pypdf, Pillow), adds an automatic startup update check toggle, and supports silent 1-click update downloads and installation.

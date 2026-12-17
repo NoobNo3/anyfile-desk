@@ -335,11 +335,18 @@ class AboutDialog(QDialog):
         upd_lay.addWidget(self.upd_progress)
 
         upd_btn_row = QHBoxLayout()
+        upd_btn_row.setSpacing(8)
         self.btn_check_upd = QPushButton("Check for updates")
         self.btn_check_upd.setObjectName("SecondaryBtn")
         self.btn_check_upd.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_check_upd.clicked.connect(self._check_updates)
         upd_btn_row.addWidget(self.btn_check_upd)
+
+        btn_whats_new = QPushButton("What's new")
+        btn_whats_new.setObjectName("SecondaryBtn")
+        btn_whats_new.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_whats_new.clicked.connect(lambda: WhatsNewDialog(APP_VERSION, self).exec())
+        upd_btn_row.addWidget(btn_whats_new)
 
         self.btn_install_upd = QPushButton("Download & Install Update")
         self.btn_install_upd.setObjectName("PrimaryBtn")
@@ -351,14 +358,8 @@ class AboutDialog(QDialog):
         upd_lay.addLayout(upd_btn_row)
         layout.addWidget(upd_card)
 
-        # Quick action links row (What's new, Licenses, GitHub)
+        # Quick action links row (Licenses, GitHub)
         links_row = QHBoxLayout()
-        btn_whats_new = QPushButton("What's new")
-        btn_whats_new.setObjectName("SecondaryBtn")
-        btn_whats_new.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_whats_new.clicked.connect(lambda: WhatsNewDialog(APP_VERSION, self).exec())
-        links_row.addWidget(btn_whats_new)
-
         btn_licenses = QPushButton("Third-Party Licenses")
         btn_licenses.setObjectName("SecondaryBtn")
         btn_licenses.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1208,8 +1209,8 @@ class MainWindow(QMainWindow):
         p2_l = QVBoxLayout(p2)
         p2_l.setContentsMargins(0, 4, 0, 0)
         h2 = QLabel(
-            "Automatically unlocks restricted PDFs with qpdf, uses Word/LibreOffice for clean text PDFs, "
-            "and falls back to sharp 200 DPI page preservation whenever embedded subset fonts, tables, or barcodes cannot reflow cleanly."
+            "Automatically unlocks restricted PDFs with qpdf and converts them into editable Word (.docx) documents "
+            "with real text, tables, and cropped logos (only genuinely scanned image-only pages use visual fallback)."
         )
         h2.setObjectName("HintLabel")
         h2.setWordWrap(True)
@@ -1258,7 +1259,7 @@ class MainWindow(QMainWindow):
 
         hint = QLabel(
             "Supports PDF, DOCX, Markdown (.md), HTML, RTF, and TXT.\n"
-            "PDF -> DOCX uses the unified qpdf + Word/LibreOffice + High-DPI PDFium pipeline so tables, barcodes, and special characters convert cleanly."
+            "PDF -> DOCX uses the unified qpdf + editable layout pipeline so text and tables remain editable in Word."
         )
         hint.setObjectName("HintLabel")
         hint.setWordWrap(True)
