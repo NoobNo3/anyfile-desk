@@ -1,4 +1,4 @@
-﻿name: Free AI Visual Tester & Auto-Fixer Bot
+name: Free AI Visual Tester & Auto-Fixer Bot
 
 on:
   # Runs automatically every 24 hours (8:30 AM IST / 03:00 UTC)
@@ -62,7 +62,7 @@ jobs:
 
       - name: Upload Visual QA Screenshots & Report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: qa-screenshots-and-report
           path: qa_artifacts/
