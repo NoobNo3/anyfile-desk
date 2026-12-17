@@ -1,56 +1,55 @@
 ANYFILE DESK — THIRD-PARTY OPEN-SOURCE LICENSES & ATTRIBUTIONS
 ==============================================================
 
-AnyFile Desk is licensed under the GNU General Public License v3.0 (GPL-3.0).
-It uses the following unmodified open-source libraries and external CLI engines
-(zero AGPL dependencies):
+AnyFile Desk is licensed under the GNU Affero General Public License v3.0
+(GNU AGPL-3.0). It uses the following unmodified open-source libraries and
+external CLI engines:
 
-1. FFmpeg & FFprobe (External CLI Binaries in bin/)
-   - License: GNU General Public License v3.0 (GPLv3) — static essentials build
+1. PyMuPDF Lite (MuPDF by Artifex Software, Inc.)
+   - License: GNU Affero General Public License v3.0 (AGPL-3.0)
+   - Source: https://github.com/pymupdf/PyMuPDF
+
+2. pdf2docx
+   - License: MIT License
+   - Source: https://github.com/ArtifexSoftware/pdf2docx
+
+3. FFmpeg (External CLI Binary in bin/ffmpeg.exe)
+   - License: GNU General Public License v3.0 (GPL-3.0) — static essentials build
    - Official Website & Source: https://ffmpeg.org/
-   - Windows Builds: https://www.gyan.dev/ffmpeg/builds/
+   - Windows Builds: https://github.com/GyanD/codexffmpeg
    - Note: FFmpeg is a trademark of Fabrice Bellard. AnyFile Desk is not
      affiliated with or endorsed by the FFmpeg project.
 
-2. qpdf (External CLI Binary in bin/qpdf/)
+4. qpdf (External CLI Binary in bin/qpdf/)
    - License: Apache License 2.0
    - Source: https://github.com/qpdf/qpdf
 
-3. PySide6 (Qt for Python)
+5. PySide6 (Qt for Python)
    - License: GNU Lesser General Public License v3.0 (LGPL-3.0)
    - Source: https://www.qt.io/qt-for-python
 
-4. Pillow (PIL Fork)
+6. Pillow (PIL Fork)
    - License: MIT-CMU License
    - Source: https://github.com/python-pillow/Pillow
 
-5. pypdf
-   - License: BSD-3-Clause License
-   - Source: https://github.com/py-pdf/pypdf
+7. pillow-heif (libheif bindings for HEIC / HEIF)
+   - License: BSD-3-Clause (bindings) / LGPL-3.0 (libheif)
+   - Source: https://github.com/bigcat88/pillow_heif
 
-6. pypdfium2 (PDFium bindings)
-   - License: Apache License 2.0 / BSD-3-Clause
-   - Source: https://github.com/pypdfium2-team/pypdfium2
-
-7. img2pdf
-   - License: GNU Lesser General Public License v3.0 (LGPL-3.0)
-   - Source: https://gitlab.mister-muffin.de/josch/img2pdf
-
-8. pdfplumber
+8. pyoxipng (Rust oxipng PNG optimizer)
    - License: MIT License
-   - Source: https://github.com/jsvine/pdfplumber
+   - Source: https://github.com/nfrasser/pyoxipng
 
-9. python-docx
-   - License: MIT License
-   - Source: https://github.com/python-openxml/python-docx
+9. OpenCV (opencv-python-headless), NumPy & fontTools
+   - License: Apache-2.0 / BSD-3-Clause / MIT
+   - Sources: opencv.org, numpy.org, github.com/fonttools/fonttools
 
-10. mammoth
-    - License: BSD-2-Clause License
-    - Source: https://github.com/mwilliamson/python-mammoth
+10. img2pdf & pypdf
+    - License: LGPL-3.0 (img2pdf) / BSD-3-Clause (pypdf)
+    - Sources: https://gitlab.mister-muffin.de/josch/img2pdf, https://github.com/py-pdf/pypdf
 
-11. Python-Markdown
-    - License: BSD-3-Clause License
-    - Source: https://github.com/Python-Markdown/markdown
+11. python-docx, mammoth & Python-Markdown
+    - License: MIT / BSD-2-Clause / BSD-3-Clause
 
 12. pywin32 (Windows COM bridge)
     - License: Python Software Foundation License (PSF)

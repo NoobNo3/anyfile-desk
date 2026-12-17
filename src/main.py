@@ -1,7 +1,25 @@
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
+
+
+def _ensure_std_streams() -> None:
+    """Prevent crashes in libraries (such as pdf2docx) when frozen with console=False."""
+    if sys.stdout is None:
+        try:
+            sys.stdout = open(os.devnull, "w", encoding="utf-8")
+        except OSError:
+            pass
+    if sys.stderr is None:
+        try:
+            sys.stderr = open(os.devnull, "w", encoding="utf-8")
+        except OSError:
+            pass
+
+
+_ensure_std_streams()
 
 from PySide6.QtWidgets import QApplication
 
@@ -11,6 +29,8 @@ from src.ui.theme import DARK_STYLESHEET
 
 
 def main() -> int:
+    _ensure_std_streams()
+
     # Ensure Windows taskbar groups the window under AnyFile Desk's own icon
     if sys.platform == "win32":
         try:

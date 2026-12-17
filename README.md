@@ -1,7 +1,7 @@
 <h1 align="center">AnyFile Desk</h1>
 
 <p align="center">
-  <strong>A fast, 100% offline Windows desktop utility to convert and compress Videos, Audio, Images, PDFs, and Documents — powered by FFmpeg, qpdf, and PySide6.</strong>
+  <strong>A fast, 100% offline Windows desktop utility to convert and compress Videos, Audio, Images, PDFs, and Documents — powered by FFmpeg, PyMuPDF, pdf2docx, qpdf, and PySide6.</strong>
 </p>
 
 <p align="center">
@@ -42,8 +42,8 @@ Click a direct link below or open the [latest release](https://github.com/NoobNo
 <!-- DOWNLOAD_TABLE_START -->
 | Operating system | File | Notes |
 | :--- | :--- | :--- |
-| 🪟 **Windows 10 / 11 (Installer)** | [`AnyFileDesk-Installer-v1.1.2-x64.exe`](https://github.com/NoobNo3/anyfile-desk/releases/download/v1.1.2/AnyFileDesk-Installer-v1.1.2-x64.exe) (73.8 MB) | Recommended solid-compressed offline installer with all engines, Start Menu & desktop shortcut |
-| 📦 **Windows 10 / 11 (Portable)** | [`AnyFileDesk-Portable-v1.1.2-x64.zip`](https://github.com/NoobNo3/anyfile-desk/releases/download/v1.1.2/AnyFileDesk-Portable-v1.1.2-x64.zip) (108.7 MB) | Unzip and run — no installation needed; keeps settings next to it |
+| 🪟 **Windows 10 / 11 (Installer)** | [**Download Latest Installer (`.exe`)**](https://github.com/NoobNo3/anyfile-desk/releases/latest) | Recommended solid-compressed offline installer with all engines, Start Menu & desktop shortcut |
+| 📦 **Windows 10 / 11 (Portable)** | [**Download Latest Portable (`.zip`)**](https://github.com/NoobNo3/anyfile-desk/releases/latest) | Unzip and run — no installation needed; keeps settings next to it |
 <!-- DOWNLOAD_TABLE_END -->
 
 > [!TIP]
@@ -55,11 +55,11 @@ Click a direct link below or open the [latest release](https://github.com/NoobNo
 
 ## ✨ Features
 
-* 🎬 **Video Conversion & Compression** — Convert between MP4, MKV, MOV, WebM, AVI, and GIF using bundled FFmpeg. Compress by smart target file size (**KB / MB / GB**), resolution (`1080p`, `720p`, `480p`), or frame rate (`60 fps`, `30 fps`, `24 fps`) with built-in **`(i)` size estimator** guidance.
-* 🎵 **Audio Conversion & Compression** — Convert and shrink MP3, WAV, FLAC, AAC, M4A, and OGG files cleanly with bitrate or adaptive target-size controls.
-* 🖼️ **Image Conversion & Optimization** — Convert PNG, JPG, WebP, BMP, TIFF, and ICO, shrink images to an exact **KB / MB** size limit, or merge multiple images into a single PDF.
-* 📄 **PDF Toolkit** — Compress PDFs with bundled `qpdf`, merge pages, export pages to images, and convert **PDF to Word (`.docx`)** with automatic decryption and crisp 200 DPI fallback for scanned pages, tables, barcodes, and subset fonts.
-* 📝 **Document Conversion** — Unified local conversions across PDF, DOCX, Markdown, HTML, RTF, and TXT powered by non-AGPL open-source Python libraries (`python-docx`, `pypdf`, `pypdfium2`, `pdfplumber`, `img2pdf`).
+* 🎬 **Video Conversion & Compression** — Convert between MP4, MKV, MOV, WebM, AVI, and GIF using bundled FFmpeg with universal `yuv420p` playback and automatic HDR→SDR tone-mapping. Compress by smart target file size (**KB / MB / GB**), resolution (`1080p`–`144p`), or frame rate (`60 / 30 / 24 fps`) with built-in **`(i)` size estimator** guidance.
+* 🎵 **Audio Conversion & Compression** — Convert and shrink MP3, M4A (AAC), OPUS, WAV, FLAC, and OGG files with embedded album art preservation and smart low-bitrate mono mode.
+* 🖼️ **Image Conversion & Optimization** — Convert JPG, PNG, WebP, **AVIF**, **iPhone HEIC/HEIF**, BMP, TIFF, GIF (preserving animation), and ICO; preserve Display P3 ICC color profiles; shrink images to exact **KB / MB** limits with Rust-powered **OxiPNG**; or merge images into a single PDF.
+* 📄 **PDF Toolkit** — Convert **PDF to Editable Word (`.docx`)** powered by **`pdf2docx` + `PyMuPDF Lite` + `qpdf`** (with mode selector for Auto, Office Suite, or Scanned Visual Copy), compress PDFs, export pages to images, merge, **split/extract page ranges**, and **rotate pages**.
+* 📝 **Document Conversion** — Unified local conversions across PDF, DOCX, DOC, ODT, RTF, XLSX, PPTX, EPUB, Markdown, HTML, and TXT — with Microsoft Word COM, 1-click optional **LibreOffice Headless** (in Engines), and styled built-in HTML/Edge PDF fallback.
 * 🔄 **Built-In Auto-Updater & What's New** — Inspect live bundled engine versions in **About**, check for updates automatically, install new releases silently in 1 click, and review changes on first launch.
 * 📂 **Smart Output Controls** — Save right next to the original file or in a custom folder, with one-click **Show in Folder** reveal in Windows File Explorer.
 * 🌙 **Modern Dark-Mode Desktop UI** — Built natively with **PySide6 (Qt 6)** for crisp typography, responsive progress indicators, and zero browser bloat.
@@ -77,6 +77,7 @@ cd anyfile-desk
 
 # 2. Install Python dependencies
 pip install -r requirements.txt
+pip install --no-deps "pdf2docx>=0.5.13"
 
 # 3. Download FFmpeg & qpdf binaries locally
 ./scripts/fetch_engines.ps1
@@ -102,8 +103,9 @@ To build the standalone Windows Installer (`.exe`) and Portable archive (`.zip`)
 
 ## 📜 License
 
-* **Code:** Released under the [GNU General Public License v3.0 (GPL-3.0)](LICENSE) &copy; [NoobNo3](https://github.com/NoobNo3).
-* **Media Engine:** Bundles official [FFmpeg](https://ffmpeg.org/) (`ffmpeg.exe` & `ffprobe.exe`) Windows builds by [GyanD/codexffmpeg](https://github.com/GyanD/codexffmpeg), licensed under the GPL-3.0.
+* **Code:** Released under the [GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE) &copy; [NoobNo3](https://github.com/NoobNo3).
+* **Media Engine:** Bundles official [FFmpeg](https://ffmpeg.org/) (`ffmpeg.exe`) Windows builds by [GyanD/codexffmpeg](https://github.com/GyanD/codexffmpeg), licensed under the GPL-3.0.
 * **PDF Engine:** Bundles [qpdf](https://github.com/qpdf/qpdf) for fast local PDF compression, optimization, and decryption, licensed under the Apache-2.0 License.
 * **Desktop UI:** Built with [PySide6 (Qt for Python)](https://doc.qt.io/qtforpython-6/), licensed under the LGPL-3.0.
-* **Python Libraries:** Uses open-source, non-AGPL libraries including [pypdf](https://github.com/py-pdf/pypdf) (BSD-3-Clause), [pypdfium2](https://github.com/pypdfium2-team/pypdfium2) (Apache-2.0 / BSD-3-Clause), [python-docx](https://github.com/python-openxml/python-docx) (MIT), [img2pdf](https://gitlab.mister-muffin.de/josch/img2pdf) (LGPL-3.0), and [Pillow](https://python-pillow.org/) (MIT-CMU).
+* **PDF & Document Engines:** Bundles [PyMuPDF Lite](https://github.com/pymupdf/PyMuPDF) (AGPL-3.0), [pdf2docx](https://github.com/ArtifexSoftware/pdf2docx) (MIT), [pypdf](https://github.com/py-pdf/pypdf) (BSD-3-Clause), [python-docx](https://github.com/python-openxml/python-docx) (MIT), and [img2pdf](https://gitlab.mister-muffin.de/josch/img2pdf) (LGPL-3.0).
+* **Image Engines:** Uses [Pillow](https://python-pillow.org/) (MIT-CMU), [pillow-heif](https://github.com/bigcat88/pillow_heif) (BSD-3-Clause / LGPL-3.0), and [pyoxipng](https://github.com/nfrasser/pyoxipng) (MIT).

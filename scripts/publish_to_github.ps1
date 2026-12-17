@@ -98,8 +98,8 @@ foreach ($rel in $filesToUpdate) {
     }
 }
 
-# 5. Download verbatim official GNU GPL v3.0 text so GitHub detects GPL-3.0 automatically
-Write-Host "[2/6] Ensuring official verbatim GNU GPL v3.0 LICENSE file..." -ForegroundColor Cyan
+# 5. Download verbatim official GNU AGPL v3.0 text so GitHub detects GPL-3.0 automatically
+Write-Host "[2/6] Ensuring official verbatim GNU AGPL v3.0 LICENSE file..." -ForegroundColor Cyan
 $licPath = Join-Path $ProjectRoot "LICENSE"
 $needsFullLicense = $true
 if (Test-Path $licPath) {
@@ -108,9 +108,9 @@ if (Test-Path $licPath) {
 if ($needsFullLicense) {
     try {
         $ProgressPreference = "SilentlyContinue"
-        Invoke-WebRequest -Uri "https://www.gnu.org/licenses/gpl-3.0.txt" -OutFile $licPath -UseBasicParsing
+        Invoke-WebRequest -Uri "https://www.gnu.org/licenses/agpl-3.0.txt" -OutFile $licPath -UseBasicParsing
         $ProgressPreference = "Continue"
-        Write-Host "[OK] Downloaded official GNU GPL v3.0 license text." -ForegroundColor Green
+        Write-Host "[OK] Downloaded official GNU AGPL v3.0 license text." -ForegroundColor Green
     } catch {
         Write-Host "[WARN] Could not fetch full GPL text online; keeping existing LICENSE file." -ForegroundColor Yellow
     }
@@ -226,7 +226,7 @@ $sha256  AnyFileDesk_Setup.exe
 - **Images:** Exact Target Size (KB) binary search, quality/resize presets, format conversion (JPG, PNG, WebP, BMP, TIFF, GIF, ICO), and Merge Images to PDF.
 - **PDFs:** Multi-preset & Target-MB compression, PDF to Images (100-300 DPI), PDF to Word (.docx), and Merge PDFs.
 - **Documents:** DOCX, PDF, Markdown, HTML, RTF, and TXT conversions (Word COM -> LibreOffice -> offline built-in fallback).
-- **Zero-AGPL & 100% Offline:** Licensed under GNU GPL v3.0 with zero cloud uploads or ads.
+- **Zero-AGPL & 100% Offline:** Licensed under GNU AGPL v3.0 with zero cloud uploads or ads.
 
 > **Windows SmartScreen Note:** Because this open-source build is not commercially code-signed, click **More info -> Run anyway** on first run.
 "@

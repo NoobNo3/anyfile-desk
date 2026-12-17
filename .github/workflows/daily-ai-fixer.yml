@@ -43,7 +43,8 @@ jobs:
       - name: Install lightweight test dependencies
         run: |
           python -m pip install --upgrade pip --quiet
-          pip install Pillow pypdf pypdfium2 img2pdf pdfplumber python-docx mammoth markdown --quiet
+          pip install Pillow pillow-heif pyoxipng pymupdf-lite pypdf img2pdf python-docx fonttools numpy opencv-python-headless fire mammoth markdown --quiet
+          pip install --no-deps "pdf2docx>=0.5.13" --quiet
       - name: Auto-enable auto-fix on opened issue
         if: github.event.action == 'opened' && github.event.issue.user.type != 'Bot'
         shell: pwsh

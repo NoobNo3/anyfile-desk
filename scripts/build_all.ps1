@@ -96,6 +96,10 @@ if ($useActiveCI) {
     $global:LASTEXITCODE = 0
     & $BuildPyExe -m pip install -r (Join-Path $ProjectRoot "requirements.txt") pyinstaller
     if ($LASTEXITCODE -ne 0) { throw "Failed to install Python dependencies in .venv." }
+
+    $global:LASTEXITCODE = 0
+    & $BuildPyExe -m pip install --no-deps "pdf2docx>=0.5.13"
+    if ($LASTEXITCODE -ne 0) { throw "Failed to install pdf2docx in .venv." }
     Write-Host "[Step 2/5] Virtual environment ready." -ForegroundColor Green
 }
 

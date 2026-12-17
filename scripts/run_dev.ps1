@@ -41,6 +41,7 @@ if (-not (Test-Path $venvPy)) {
     if ($pyCmd.Count -eq 2) { & $pyCmd[0] $pyCmd[1] -m venv .venv } else { & $pyCmd[0] -m venv .venv }
     & $venvPy -m pip install --upgrade pip
     & $venvPy -m pip install -r requirements.txt
+    & $venvPy -m pip install --no-deps "pdf2docx>=0.5.13"
 }
 
 # Ensure FFmpeg & qpdf are downloaded once

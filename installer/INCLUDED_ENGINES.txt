@@ -6,28 +6,30 @@ To convert and compress every file type directly on your PC with zero
 cloud uploads, AnyFile Desk installs three verified open-source
 components automatically:
 
-1. AnyFile Desk Core (GPL-3.0)
+1. AnyFile Desk Core (GNU AGPL-3.0)
    - Desktop interface (PySide6 / Qt) plus built-in Python engines for
-     images (Pillow, img2pdf), PDFs (pypdf, PDFium, pdfplumber), and
-     documents (python-docx, Mammoth, Markdown).
+     PDFs & editable Word conversion (PyMuPDF Lite, pdf2docx, pypdf),
+     images (Pillow, pillow-heif for iPhone HEIC, native AVIF, Rust
+     pyoxipng, img2pdf), and documents (python-docx, Mammoth, Markdown).
 
 2. FFmpeg (GPL-3.0 - Official GyanD Windows Build)
    - Industry-standard, legal open-source multimedia engine used by
      VLC, OBS Studio, and YouTube.
-   - Powers all offline Video & Audio conversion, media analysis,
-     2-pass target-size compression, resolution scaling, and audio
-     extraction.
+   - Powers offline Video & Audio conversion, media probing, HDR to SDR
+     tone-mapping, 2-pass target-size compression, resolution scaling,
+     OPUS encoding, and audio extraction.
 
 3. qpdf (Apache-2.0 - Official qpdf Windows Build)
    - Trusted open-source structural PDF engine.
    - Powers lossless PDF optimization, stream recompression, and
-     automatic unlocking of copy-restricted PDFs for editable DOCX
-     conversion.
+     automatic unlocking of copy-restricted PDFs before DOCX export.
 
 ----------------------------------------------------------------------
 Privacy & Safety Guarantee:
 - All engines are installed automatically so every feature works
   offline right away.
+- Optional LibreOffice support can be added in 1 click inside the
+  Engines menu for full offline Office (DOCX/XLSX/PPTX/ODT) to PDF.
 - Open source, zero ads, zero telemetry, zero cloud uploads.
 - Full license details are installed in THIRD_PARTY_LICENSES.txt.
 ----------------------------------------------------------------------

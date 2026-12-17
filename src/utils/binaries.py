@@ -56,9 +56,14 @@ def find_qpdf() -> str | None:
 def find_libreoffice() -> str | None:
     extras: list[Path] = []
     if sys.platform == "win32":
-        for base in (os.environ.get("PROGRAMFILES", ""), os.environ.get("PROGRAMFILES(X86)", "")):
+        for base in (
+            os.environ.get("PROGRAMFILES", ""),
+            os.environ.get("PROGRAMFILES(X86)", ""),
+            os.environ.get("LOCALAPPDATA", ""),
+        ):
             if base:
                 extras.append(Path(base) / "LibreOffice" / "program" / "soffice.exe")
+                extras.append(Path(base) / "Programs" / "LibreOffice" / "program" / "soffice.exe")
     return find_executable("soffice", extras)
 
 
@@ -84,6 +89,41 @@ def is_ms_word_available() -> bool:
             return True
     except OSError:
         return False
+
+
+def is_winget_available() -> bool:
+    if sys.platform != "win32":
+        return False
+    return bool(shutil.which("winget") or shutil.which("winget.exe"))
+
+
+def install_libreoffice_via_winget() -> tuple[bool, str]:
+    """Install official free LibreOffice via Windows winget for high-fidelity offline Office -> PDF."""
+    if sys.platform != "win32":
+        return False, "Automatic LibreOffice installation via winget is supported on Windows 10/11 only."
+    winget = shutil.which("winget") or shutil.which("winget.exe")
+    if not winget:
+        return False, "Windows winget was not found on this PC. Download LibreOffice from libreoffice.org."
+
+    rc, out, err = run_silent(
+        [
+            winget,
+            "install",
+            "-e",
+            "--id",
+            "TheDocumentFoundation.LibreOffice",
+            "--accept-package-agreements",
+            "--accept-source-agreements",
+            "--silent",
+        ],
+        timeout=600,
+    )
+    if find_libreoffice():
+        return True, "LibreOffice installed and detected! Offline Office -> PDF is now active."
+    if rc == 0:
+        return True, "LibreOffice installed successfully! Restart AnyFile Desk if it does not appear immediately."
+    detail = (err or out or f"Exit code {rc}").strip()
+    return False, f"LibreOffice install did not complete ({detail[:220]})."
 
 
 def detect_ffmpeg_version() -> str:
@@ -125,6 +165,26 @@ def detect_qpdf_version() -> str:
     return "Bundled"
 
 
+def detect_pymupdf_version() -> str:
+    try:
+        import pymupdf
+        return str(getattr(pymupdf, "__version__", "Installed"))
+    except Exception:
+        try:
+            import fitz
+            return str(getattr(fitz, "__version__", "Installed"))
+        except Exception:
+            return "Not detected"
+
+
+def detect_pdf2docx_version() -> str:
+    try:
+        import pdf2docx
+        return str(getattr(pdf2docx, "__version__", "Installed"))
+    except Exception:
+        return "Not detected"
+
+
 def get_detailed_engine_versions() -> list[tuple[str, str]]:
     """Return compact (label, version) pairs for the Vela-style About dialog."""
     rows: list[tuple[str, str]] = [
@@ -139,18 +199,20 @@ def get_detailed_engine_versions() -> list[tuple[str, str]]:
 
     rows.append(("FFmpeg", detect_ffmpeg_version()))
     rows.append(("qpdf", detect_qpdf_version()))
-
-    try:
-        import pypdf
-        rows.append(("pypdf", pypdf.__version__))
-    except Exception:
-        rows.append(("pypdf", "Not detected"))
+    rows.append(("PyMuPDF", detect_pymupdf_version()))
+    rows.append(("pdf2docx", detect_pdf2docx_version()))
 
     try:
         import PIL
         rows.append(("Pillow", PIL.__version__))
     except Exception:
         rows.append(("Pillow", "Not detected"))
+
+    try:
+        import pillow_heif
+        rows.append(("pillow-heif", str(getattr(pillow_heif, "__version__", "Installed"))))
+    except Exception:
+        rows.append(("pillow-heif", "Optional"))
 
     return rows
 
@@ -162,48 +224,69 @@ def get_engine_status() -> list[tuple[str, bool, str]]:
     ffmpeg = find_ffmpeg()
     ff_ver = detect_ffmpeg_version() if ffmpeg else ""
     status.append((
-        "FFmpeg (Video, Audio & Media Analysis)",
+        "FFmpeg (Video, Audio, HDR & Media Probing)",
         bool(ffmpeg),
         f"v{ff_ver} — {ffmpeg}" if ffmpeg else "Not found (run fetch_engines.ps1 or reinstall)",
     ))
 
     try:
         import PIL
-        status.append(("Pillow (Images)", True, f"Built-in v{PIL.__version__}"))
+        from PIL import features
+        extras = []
+        try:
+            import pillow_heif
+            extras.append(f"HEIC v{getattr(pillow_heif, '__version__', '?')}")
+        except ImportError:
+            pass
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            if features.check("avif"):
+                extras.append("AVIF")
+        try:
+            import oxipng  # noqa: F401
+            extras.append("OxiPNG")
+        except ImportError:
+            pass
+        extra_str = f" + {', '.join(extras)}" if extras else ""
+        status.append(("Image Engine (Pillow + HEIC/AVIF/OxiPNG)", True, f"Built-in v{PIL.__version__}{extra_str}"))
     except ImportError:
-        status.append(("Pillow (Images)", False, "Missing Python package"))
+        status.append(("Image Engine (Pillow)", False, "Missing Python package"))
 
-    try:
-        import pypdf
-        status.append(("pypdf (PDF Core)", True, f"Built-in v{pypdf.__version__}"))
-    except ImportError:
-        status.append(("pypdf (PDF Core)", False, "Missing Python package"))
+    mupdf_ver = detect_pymupdf_version()
+    pdf2docx_ver = detect_pdf2docx_version()
+    has_pdf_core = mupdf_ver != "Not detected"
+    if has_pdf_core:
+        p2d_note = f" + pdf2docx v{pdf2docx_ver}" if pdf2docx_ver != "Not detected" else " (pdf2docx missing)"
+        status.append(("PDF & Layout Engine (PyMuPDF + pdf2docx)", True, f"PyMuPDF v{mupdf_ver}{p2d_note}"))
+    else:
+        try:
+            import pypdf
+            status.append(("PDF Engine (pypdf fallback)", True, f"pypdf v{pypdf.__version__} (install pymupdf-lite + pdf2docx for full PDF->DOCX)"))
+        except ImportError:
+            status.append(("PDF Engine", False, "Missing PDF engine packages"))
 
     qpdf = find_qpdf()
     qpdf_ver = detect_qpdf_version() if qpdf else ""
     status.append((
-        "qpdf (PDF Optimizer & Decryptor)",
+        "qpdf (PDF Optimizer & Unlocker)",
         bool(qpdf),
-        f"v{qpdf_ver} — {qpdf}" if qpdf else "Optional — fallback to pypdf only",
+        f"v{qpdf_ver} — {qpdf}" if qpdf else "Optional — fallback to PyMuPDF only",
     ))
-
-    try:
-        import pypdfium2
-        status.append(("PDFium / pypdfium2 (PDF Render)", True, "Built-in (Apache 2.0)"))
-    except ImportError:
-        status.append(("PDFium / pypdfium2 (PDF Render)", False, "Missing Python package"))
 
     word_ok = is_ms_word_available()
     lo_path = find_libreoffice()
     edge_path = find_ms_edge()
-    if word_ok:
-        doc_detail = "Microsoft Word COM (Pixel-Perfect) + Built-in Fallback"
+    if word_ok and lo_path:
+        doc_detail = f"Microsoft Word COM + LibreOffice ({lo_path}) + Styled Built-in Fallback"
+    elif word_ok:
+        doc_detail = "Microsoft Word COM (Native Fidelity) + Styled Built-in Fallback"
     elif lo_path:
-        doc_detail = f"LibreOffice ({lo_path}) + Built-in Fallback"
+        doc_detail = f"LibreOffice Headless ({lo_path}) + Styled Built-in Fallback"
     elif edge_path:
-        doc_detail = "Mammoth + Silent Windows Edge PDF + pdfplumber"
+        doc_detail = "Styled DOCX -> HTML + Silent Windows Edge PDF (Install LibreOffice below for full Office fidelity)"
     else:
-        doc_detail = "Built-in Python text/HTML/DOCX converter"
-    status.append(("Document Engine (DOCX / PDF / MD)", True, doc_detail))
+        doc_detail = "Built-in Python DOCX / RTF / MD / HTML converter"
+    status.append(("Office & Document Engine (DOCX / RTF / ODT / XLSX / PPTX)", True, doc_detail))
 
     return status

@@ -1,8 +1,19 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_all
 
-pypdfium2_datas, pypdfium2_bins, pypdfium2_hidden = collect_all("pypdfium2")
-pypdfium2_raw_datas, pypdfium2_raw_bins, pypdfium2_raw_hidden = collect_all("pypdfium2_raw")
+
+def _safe_collect(pkg_name):
+    try:
+        return collect_all(pkg_name)
+    except Exception:
+        return [], [], []
+
+
+mupdf_datas, mupdf_bins, mupdf_hidden = _safe_collect("pymupdf")
+fitz_datas, fitz_bins, fitz_hidden = _safe_collect("fitz")
+p2d_datas, p2d_bins, p2d_hidden = _safe_collect("pdf2docx")
+heif_datas, heif_bins, heif_hidden = _safe_collect("pillow_heif")
+oxi_datas, oxi_bins, oxi_hidden = _safe_collect("oxipng")
 
 block_cipher = None
 
@@ -42,44 +53,65 @@ EXCLUDED_QT_MODULES = [
     "PySide6.QtStateMachine",
 ]
 
+EXCLUDED_HEAVY_ML = [
+    "onnxruntime",
+    "pymupdf_layout",
+    "pymupdf4llm",
+    "torch",
+    "tensorflow",
+    "scipy",
+    "matplotlib",
+    "tkinter",
+    "numpy.tests",
+    "pytest",
+    "unittest",
+]
+
 a = Analysis(
     ["src/main.py"],
     pathex=["."],
-    binaries=pypdfium2_bins + pypdfium2_raw_bins,
+    binaries=mupdf_bins + fitz_bins + p2d_bins + heif_bins + oxi_bins,
     datas=[
         ("assets/AnyFileDesk.ico", "assets"),
         ("assets/AnyFileDesk.png", "assets"),
         ("THIRD_PARTY_LICENSES.txt", "."),
         ("LICENSE", "."),
-    ] + pypdfium2_datas + pypdfium2_raw_datas,
+    ] + mupdf_datas + fitz_datas + p2d_datas + heif_datas + oxi_datas,
     hiddenimports=[
         "PIL._tkinter_finder",
         "win32com.client",
         "pythoncom",
         "pywintypes",
+        "pymupdf",
+        "fitz",
+        "pdf2docx",
+        "cv2",
+        "numpy",
+        "fontTools",
+        "fontTools.ttLib",
         "docx",
         "mammoth",
         "markdown",
-        "pdfplumber",
         "img2pdf",
         "pypdf",
+        "pillow_heif",
+        "oxipng",
         "src.whats_new",
         "src.utils.updater",
-    ] + pypdfium2_hidden + pypdfium2_raw_hidden,
+    ] + mupdf_hidden + fitz_hidden + p2d_hidden + heif_hidden + oxi_hidden,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=["tkinter", "matplotlib", "scipy", "numpy.tests", "pytest", "unittest"] + EXCLUDED_QT_MODULES,
+    excludes=EXCLUDED_HEAVY_ML + EXCLUDED_QT_MODULES,
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
     cipher=block_cipher,
     noarchive=False,
 )
 
-# Prune heavy unused Qt6 binaries & translation packs that PyInstaller hooks pull in automatically
+# Prune genuinely unused Qt6 DLLs and translation packs while KEEPING d3dcompiler_47.dll
+# and opengl32sw.dll so older Windows 10 PCs, VMs, and RDP sessions always render safely.
 _DROP_BIN_SUBSTRINGS = (
-    "opengl32sw.dll",
-    "d3dcompiler_47.dll",
     "qt6qml",
     "qt6quick",
     "qt6pdf",
@@ -104,13 +136,12 @@ _DROP_BIN_SUBSTRINGS = (
     "qt6dbus",
     "qt6statemachine",
     "qt6svg",
+    "onnxruntime",
 )
 
 def _keep_binary(entry):
     name = entry[0].replace("\\", "/").lower()
-    if any(tok in name for tok in _DROP_BIN_SUBSTRINGS):
-        return False
-    return True
+    return not any(tok in name for tok in _DROP_BIN_SUBSTRINGS)
 
 def _keep_data(entry):
     name = entry[0].replace("\\", "/").lower()

@@ -2,6 +2,22 @@
 
 All notable changes to **AnyFile Desk** will be documented in this file.
 
+## [1.2.0] - 2026-12-17
+### Fixed
+- **Overhauled PDF to Editable Word (.docx) Engine (`pdf2docx` + `PyMuPDF Lite`):** Replaced the custom `pdfplumber` layout script with ArtifexSoftware's `pdf2docx` + `pymupdf-lite` geometry reconstruction engine (under GNU AGPL-3.0) so digital PDFs keep real editable paragraphs, multi-column sections, bordered & borderless tables, colors, shading, and inline images.
+- **Video Playback & HDR Fixes (`FFmpeg`):** Enforced `-pix_fmt yuv420p` on all H.264 exports (preventing black screens on 10-bit/4:4:4 clips), added automatic HDR10/HLG to SDR tone-mapping with safe retry, fixed odd-dimension crashes, and switched 2-pass Pass 1 to the standard `-f null` muxer.
+- **Audio Cover Art & Low-Bitrate Speech:** Preserves embedded album artwork on MP3, M4A, and FLAC conversions (with safe `-vn` retry), wraps AAC in M4A, and switches to mono below `64 kbps` for clearer compressed voice notes.
+- **Image Color Accuracy, Animation & RTF Parsing:** Preserves Display P3 ICC profiles and animated GIF/WebP frames, fixes Pillow 13 ICO/32-bit PNG edge cases, and replaces regex RTF stripping with a proper state-machine RTF parser.
+
+### Added
+- **PDF Toolkit Expansion:** Added a PDF → Word **Conversion Mode** selector (`Auto pdf2docx`, `Word/LibreOffice`, `Visual Page Copy`), **Split / Extract Page Range**, **Rotate PDF Pages**, and a clean password dialog for user-password-protected PDFs.
+- **Modern Media & Image Formats:** Added iPhone **HEIC / HEIF** (`pillow-heif`), native **AVIF**, Rust-powered **OxiPNG** PNG compression (`pyoxipng`), and **OPUS** audio output.
+- **1-Click Optional LibreOffice Engine & EPUB Support:** Added a 1-click **Install Free LibreOffice** button in the **Engines** dialog (via `winget`) for full offline Office (`DOCX / DOC / ODT / RTF / XLSX / PPTX`) → PDF conversion without bloating the installer, plus a styled `python-docx` → HTML/Edge fallback and native EPUB → PDF export.
+
+### Changed
+- **Relicensed to GNU AGPL-3.0:** Updated `LICENSE` and `THIRD_PARTY_LICENSES.txt` to GNU AGPL-3.0 for full legal open-source compliance with `PyMuPDF Lite`.
+- **Lean Packaging & CI Hardening:** Bundled `pymupdf-lite` with `pdf2docx --no-deps` (avoiding 100+ MB ONNX runtime bloat), dropped `pypdfium2` and `pdfplumber`, preserved Windows rendering DLLs (`d3dcompiler_47.dll`, `opengl32sw.dll`), and added windowless `stdout`/`stderr` protection in `src/main.py`.
+
 ## [1.1.2] - 2026-12-17
 ### Fixed
 - **True Editable PDF to Word (.docx):** Rebuilt the PDF to DOCX converter so digital PDFs, tables, and reports convert into real, editable Word paragraphs and formatted Word tables (with cropped inline logos/barcodes) instead of flat images. Strictly validates external Word/LibreOffice outputs so blank outputs are rejected, and reserves full-page visual fallback strictly for genuinely scanned image-only pages.

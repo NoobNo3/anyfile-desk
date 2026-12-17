@@ -671,7 +671,7 @@ DETECTED BUGS TO FIX:
 STRICT RULES:
 1. Only edit `.py` files inside `src/` or `tests/`. Never touch `.github/`, `scripts/`, or `installer/`.
 2. Never weaken, delete, or skip tests to make bugs disappear — fix the real root cause.
-3. Never introduce AGPL dependencies, outbound internet calls, `os.system`, `eval`, or `exec`.
+3. Never introduce closed-source dependencies, outbound internet calls, `os.system`, `eval`, or `exec`.
 4. Provide exact verbatim `search` and `replace` strings for every modified file.
 
 CODEBASE:

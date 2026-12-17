@@ -18,14 +18,15 @@ CLEAN_HTML_CSS = """
 <style>
   @page { margin: 18mm; }
   body {
-    font-family: "Segoe UI", Arial, sans-serif;
+    font-family: "Segoe UI", Calibri, Arial, sans-serif;
     font-size: 11pt;
-    line-height: 1.55;
+    line-height: 1.5;
     color: #111827;
     max-width: 820px;
     margin: 0 auto;
   }
-  h1, h2, h3, h4 { color: #0f172a; margin-top: 1.2em; }
+  h1, h2, h3, h4 { color: #0f172a; margin-top: 1.1em; margin-bottom: 0.45em; }
+  p { margin: 0 0 0.55em 0; }
   pre, code {
     font-family: Consolas, "Courier New", monospace;
     background: #f3f4f6;
@@ -34,11 +35,22 @@ CLEAN_HTML_CSS = """
   pre { padding: 12px; overflow-x: auto; white-space: pre-wrap; }
   code { padding: 2px 4px; }
   table { border-collapse: collapse; width: 100%; margin: 12px 0; }
-  th, td { border: 1px solid #d1d5db; padding: 6px 10px; text-align: left; }
-  th { background: #f9fafb; }
+  th, td { border: 1px solid #cbd5e1; padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; font-weight: 600; }
   img { max-width: 100%; height: auto; }
 </style>
 """
+
+_RTF_SKIP_DESTINATIONS = {
+    "fonttbl", "colortbl", "stylesheet", "info", "pict", "object",
+    "header", "footer", "headerl", "headerr", "headerf", "footerl",
+    "footerr", "footerf", "fldinst", "listtable", "listoverridetable",
+    "revtbl", "rsidtbl", "generator", "xmlnstbl", "datastore", "themedata",
+    "colorschememapping", "latentstyles", "mmathPr", "shppict", "nonshppict",
+}
+
+_OFFICE_PDF_EXTS = {".docx", ".doc", ".odt", ".rtf", ".xlsx", ".pptx"}
+_WORD_COM_EXTS = {".docx", ".doc", ".rtf"}
 
 
 class _HTMLTextExtractor(HTMLParser):
@@ -66,12 +78,216 @@ class _HTMLTextExtractor(HTMLParser):
         return re.sub(r"\n{3,}", "\n\n", raw).strip()
 
 
-def _strip_rtf(rtf_text: str) -> str:
-    text = re.sub(r"\{\\[^{}]*\}", "", rtf_text)
-    text = re.sub(r"\\par[d]?", "\n", text)
-    text = re.sub(r"\\[a-zA-Z]+-?\d* ?", "", text)
-    text = text.replace("{", "").replace("}", "")
+def strip_rtf(rtf_text: str) -> str:
+    """Properly parse RTF text, skipping font/color/style tables and decoding hex & Unicode escapes."""
+    if not rtf_text:
+        return ""
+    out: list[str] = []
+    stack: list[tuple[int, bool]] = []  # (uc_skip, ignorable)
+    uc_skip = 1
+    ignorable = False
+    i = 0
+    n = len(rtf_text)
+
+    while i < n:
+        ch = rtf_text[i]
+        if ch == "{":
+            stack.append((uc_skip, ignorable))
+            i += 1
+            continue
+        if ch == "}":
+            if stack:
+                uc_skip, ignorable = stack.pop()
+            i += 1
+            continue
+        if ch in ("\r", "\n"):
+            i += 1
+            continue
+        if ch == "\\":
+            i += 1
+            if i >= n:
+                break
+            nxt = rtf_text[i]
+            if nxt in ("\\", "{", "}"):
+                if not ignorable:
+                    out.append(nxt)
+                i += 1
+                continue
+            if nxt == "*":
+                ignorable = True
+                i += 1
+                continue
+            if nxt == "~":
+                if not ignorable:
+                    out.append(" ")
+                i += 1
+                continue
+            if nxt == "-":
+                i += 1
+                continue
+            if nxt == "_":
+                if not ignorable:
+                    out.append("-")
+                i += 1
+                continue
+            if nxt == "\n" or nxt == "\r":
+                if not ignorable:
+                    out.append("\n")
+                i += 1
+                continue
+            if nxt == "'" and i + 2 < n:
+                hex_str = rtf_text[i + 1 : i + 3]
+                if re.fullmatch(r"[0-9a-fA-F]{2}", hex_str):
+                    if not ignorable:
+                        try:
+                            out.append(bytes([int(hex_str, 16)]).decode("cp1252", errors="replace"))
+                        except Exception:
+                            pass
+                    i += 3
+                    continue
+            if nxt.isalpha():
+                word_start = i
+                while i < n and rtf_text[i].isalpha():
+                    i += 1
+                word = rtf_text[word_start:i]
+                num_start = i
+                if i < n and rtf_text[i] == "-":
+                    i += 1
+                while i < n and rtf_text[i].isdigit():
+                    i += 1
+                param_str = rtf_text[num_start:i]
+                if i < n and rtf_text[i] == " ":
+                    i += 1
+
+                if word in _RTF_SKIP_DESTINATIONS:
+                    ignorable = True
+                elif word == "uc" and param_str and param_str.lstrip("-").isdigit():
+                    uc_skip = max(0, int(param_str))
+                elif word == "u" and param_str and param_str.lstrip("-").isdigit():
+                    codepoint = int(param_str)
+                    if codepoint < 0:
+                        codepoint += 65536
+                    if not ignorable:
+                        try:
+                            out.append(chr(codepoint))
+                        except ValueError:
+                            pass
+                    # Skip replacement fallback characters after \uN
+                    skipped = 0
+                    while skipped < uc_skip and i < n and rtf_text[i] not in ("{", "}"):
+                        if rtf_text[i] == "\\" and i + 3 < n and rtf_text[i + 1] == "'":
+                            i += 4
+                        else:
+                            i += 1
+                        skipped += 1
+                elif not ignorable:
+                    if word in ("par", "line", "row"):
+                        out.append("\n")
+                    elif word in ("tab", "cell"):
+                        out.append("\t")
+                    elif word == "emdash":
+                        out.append("—")
+                    elif word == "endash":
+                        out.append("–")
+                    elif word in ("lquote", "rquote"):
+                        out.append("'")
+                    elif word in ("ldblquote", "rdblquote"):
+                        out.append('"')
+                    elif word == "bullet":
+                        out.append("• ")
+                continue
+            i += 1
+            continue
+
+        if not ignorable:
+            out.append(ch)
+        i += 1
+
+    text = "".join(out)
+    text = re.sub(r"[ \t]+\n", "\n", text)
     return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+# Preserve legacy private name for any internal imports
+_strip_rtf = strip_rtf
+
+
+def _docx_to_styled_html(input_path: Path) -> str:
+    """Convert DOCX to styled HTML preserving headings, colors, alignment, bold/italic, and tables."""
+    from docx import Document
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.oxml.table import CT_Tbl
+    from docx.oxml.text.paragraph import CT_P
+    from docx.table import Table
+    from docx.text.paragraph import Paragraph
+
+    doc = Document(str(input_path))
+    parts: list[str] = []
+
+    align_map = {
+        WD_ALIGN_PARAGRAPH.CENTER: "center",
+        WD_ALIGN_PARAGRAPH.RIGHT: "right",
+        WD_ALIGN_PARAGRAPH.JUSTIFY: "justify",
+    }
+
+    def _render_paragraph(p: Paragraph) -> str:
+        style_name = (p.style.name or "").lower() if p.style else ""
+        tag = "p"
+        if style_name.startswith("heading 1") or style_name == "title":
+            tag = "h1"
+        elif style_name.startswith("heading 2"):
+            tag = "h2"
+        elif style_name.startswith("heading 3"):
+            tag = "h3"
+        elif style_name.startswith("heading 4"):
+            tag = "h4"
+
+        css_bits: list[str] = []
+        if p.alignment in align_map:
+            css_bits.append(f"text-align:{align_map[p.alignment]}")
+
+        run_html: list[str] = []
+        for run in p.runs:
+            txt = html.escape(sanitize_xml_text(run.text or ""))
+            if not txt:
+                continue
+            r_styles: list[str] = []
+            if run.font and run.font.color and run.font.color.rgb:
+                r_styles.append(f"color:#{run.font.color.rgb}")
+            if run.font and run.font.size and run.font.size.pt:
+                r_styles.append(f"font-size:{run.font.size.pt:.1f}pt")
+            if run.bold:
+                txt = f"<strong>{txt}</strong>"
+            if run.italic:
+                txt = f"<em>{txt}</em>"
+            if run.underline:
+                txt = f"<u>{txt}</u>"
+            if r_styles:
+                txt = f"<span style='{';'.join(r_styles)}'>{txt}</span>"
+            run_html.append(txt)
+
+        inner = "".join(run_html) or html.escape(sanitize_xml_text(p.text or "")) or "&nbsp;"
+        style_attr = f" style='{';'.join(css_bits)}'" if css_bits else ""
+        return f"<{tag}{style_attr}>{inner}</{tag}>"
+
+    for child in doc.element.body.iterchildren():
+        if isinstance(child, CT_P):
+            parts.append(_render_paragraph(Paragraph(child, doc)))
+        elif isinstance(child, CT_Tbl):
+            tbl = Table(child, doc)
+            rows_html: list[str] = []
+            for r_idx, row in enumerate(tbl.rows):
+                cell_tag = "th" if r_idx == 0 and len(tbl.rows) > 1 else "td"
+                cells = []
+                for cell in row.cells:
+                    c_inner = "<br>".join(
+                        html.escape(sanitize_xml_text(p.text or "")) for p in cell.paragraphs if (p.text or "").strip()
+                    ) or "&nbsp;"
+                    cells.append(f"<{cell_tag}>{c_inner}</{cell_tag}>")
+                rows_html.append(f"<tr>{''.join(cells)}</tr>")
+            parts.append(f"<table>{''.join(rows_html)}</table>")
+
+    return "\n".join(parts)
 
 
 def _word_com_convert(input_path: Path, output_path: Path, file_format_code: int) -> bool:
@@ -122,16 +338,21 @@ def _libreoffice_convert(
     if not soffice:
         return False
     with tempfile.TemporaryDirectory(prefix="afd_lo_") as tmp:
+        tmp_path = Path(tmp)
+        prof_uri = (tmp_path / "profile").resolve().as_uri()
         rc, _, _ = run_silent(
             [
-                soffice, "--headless", "--norestore", "--nofirststartwizard",
+                soffice,
+                f"-env:UserInstallation={prof_uri}",
+                "--headless", "--norestore", "--nofirststartwizard",
                 "--convert-to", target_ext,
-                "--outdir", tmp,
+                "--outdir", str(tmp_path),
                 str(input_path),
             ],
             cancel_event=cancel_event,
+            timeout=180,
         )
-        expected = Path(tmp) / f"{input_path.stem}.{target_ext}"
+        expected = tmp_path / f"{input_path.stem}.{target_ext}"
         if rc == 0 and expected.exists():
             shutil.move(str(expected), str(output_path))
             return True
@@ -161,13 +382,61 @@ def _html_to_pdf_edge(html_path: Path, output_pdf: Path, cancel_event: threading
         return rc == 0 and output_pdf.exists() and output_pdf.stat().st_size > 0
 
 
+def _epub_to_pdf_pymupdf(input_path: Path, output_pdf: Path) -> bool:
+    """Convert EPUB directly to PDF using bundled PyMuPDF."""
+    from src.engines.pdf_engine import _MUPDF_LOCK, _import_pymupdf
+
+    mupdf = _import_pymupdf()
+    if mupdf is None:
+        return False
+    try:
+        with _MUPDF_LOCK:
+            doc = mupdf.open(str(input_path))
+            try:
+                pdf_bytes = doc.convert_to_pdf()
+                output_pdf.write_bytes(pdf_bytes)
+                return output_pdf.exists() and output_pdf.stat().st_size > 0
+            finally:
+                doc.close()
+    except Exception:
+        return False
+
+
+def _epub_to_plain_text(input_path: Path) -> str:
+    from src.engines.pdf_engine import _MUPDF_LOCK, _import_pymupdf
+
+    mupdf = _import_pymupdf()
+    if mupdf is None:
+        raise RuntimeError("EPUB extraction requires PyMuPDF.")
+    chunks: list[str] = []
+    with _MUPDF_LOCK:
+        doc = mupdf.open(str(input_path))
+        try:
+            for page in doc:
+                t = sanitize_xml_text(page.get_text("text") or "").strip()
+                if t:
+                    chunks.append(t)
+        finally:
+            doc.close()
+    return "\n\n".join(chunks)
+
+
 def _source_to_html_body(input_path: Path, cancel_event: threading.Event | None = None) -> str:
     ext = input_path.suffix.lower()
     if ext == ".pdf":
         from src.engines.pdf_engine import extract_pdf_plain_text
         plain = sanitize_xml_text(extract_pdf_plain_text(input_path, cancel_event))
         return f"<pre>{html.escape(plain)}</pre>"
+    if ext == ".epub":
+        plain = sanitize_xml_text(_epub_to_plain_text(input_path))
+        return f"<pre>{html.escape(plain)}</pre>"
     if ext == ".docx":
+        try:
+            styled = _docx_to_styled_html(input_path)
+            if styled.strip():
+                return styled
+        except Exception:
+            pass
         import mammoth
         with open(input_path, "rb") as f:
             res = mammoth.convert_to_html(f)
@@ -179,7 +448,7 @@ def _source_to_html_body(input_path: Path, cancel_event: threading.Event | None 
     elif ext in (".html", ".htm"):
         return input_path.read_text(encoding="utf-8", errors="replace")
     elif ext == ".rtf":
-        plain = _strip_rtf(input_path.read_text(encoding="utf-8", errors="replace"))
+        plain = strip_rtf(input_path.read_text(encoding="utf-8", errors="replace"))
         return f"<pre>{html.escape(plain)}</pre>"
     else:
         plain = input_path.read_text(encoding="utf-8", errors="replace")
@@ -191,6 +460,8 @@ def _source_to_plain_text(input_path: Path, cancel_event: threading.Event | None
     if ext == ".pdf":
         from src.engines.pdf_engine import extract_pdf_plain_text
         return sanitize_xml_text(extract_pdf_plain_text(input_path, cancel_event))
+    if ext == ".epub":
+        return sanitize_xml_text(_epub_to_plain_text(input_path))
     if ext == ".docx":
         from docx import Document
         doc = Document(str(input_path))
@@ -204,7 +475,7 @@ def _source_to_plain_text(input_path: Path, cancel_event: threading.Event | None
         parser.feed(input_path.read_text(encoding="utf-8", errors="replace"))
         return sanitize_xml_text(parser.get_text())
     elif ext == ".rtf":
-        return sanitize_xml_text(_strip_rtf(input_path.read_text(encoding="utf-8", errors="replace")))
+        return sanitize_xml_text(strip_rtf(input_path.read_text(encoding="utf-8", errors="replace")))
     else:
         return sanitize_xml_text(input_path.read_text(encoding="utf-8", errors="replace"))
 
@@ -224,10 +495,9 @@ def process_document(
         if cancel_event and cancel_event.is_set():
             raise CancelledError()
 
-        # Unify PDF -> DOCX across both Document tab and PDF tab (fixes XML null-byte crash)
         if src_ext == ".pdf" and target_fmt == "docx":
             from src.engines.pdf_engine import process_pdf
-            return process_pdf(input_path, output_dir, {"mode": "to_docx"}, progress_cb, cancel_event)
+            return process_pdf(input_path, output_dir, {"mode": "to_docx", "docx_engine": "auto"}, progress_cb, cancel_event)
 
         out_path = unique_output_path(output_dir, input_path.stem, "", f".{target_fmt}")
 
@@ -241,11 +511,18 @@ def process_document(
             if progress_cb:
                 progress_cb(20, "Converting document to PDF...")
 
-            engine_used = "Built-in HTML + Edge"
-            if src_ext in (".docx", ".rtf") and _word_com_convert(input_path, out_path, 17):
+            engine_used = "Styled HTML + Edge PDF"
+            if src_ext == ".epub" and _epub_to_pdf_pymupdf(input_path, out_path):
+                engine_used = "PyMuPDF (EPUB)"
+            elif src_ext in _WORD_COM_EXTS and _word_com_convert(input_path, out_path, 17):
                 engine_used = "Microsoft Word"
-            elif src_ext in (".docx", ".rtf") and _libreoffice_convert(input_path, "pdf", out_path, cancel_event):
-                engine_used = "LibreOffice"
+            elif src_ext in _OFFICE_PDF_EXTS and _libreoffice_convert(input_path, "pdf", out_path, cancel_event):
+                engine_used = "LibreOffice Headless"
+            elif src_ext in (".doc", ".odt", ".xlsx", ".pptx"):
+                return ConversionResult(
+                    False,
+                    message=f"Converting {src_ext.upper()} to PDF requires LibreOffice (click 'Engines -> Install Free LibreOffice' in the top bar).",
+                )
             else:
                 body = _source_to_html_body(input_path, cancel_event)
                 if src_ext in (".html", ".htm") and "<html" in body.lower():
@@ -262,7 +539,7 @@ def process_document(
                         if not _libreoffice_convert(html_file, "pdf", out_path, cancel_event):
                             return ConversionResult(
                                 False,
-                                message="PDF export requires Microsoft Word, Microsoft Edge, or LibreOffice on this PC.",
+                                message="PDF export requires Microsoft Word, LibreOffice, or Microsoft Edge on this PC.",
                             )
 
             if progress_cb:
@@ -272,8 +549,15 @@ def process_document(
         elif target_fmt == "docx":
             if progress_cb:
                 progress_cb(25, "Building Word document (.docx)...")
-            if src_ext in (".rtf", ".html", ".htm") and _word_com_convert(input_path, out_path, 16):
+            if src_ext in (".doc", ".odt", ".rtf", ".html", ".htm") and _word_com_convert(input_path, out_path, 16):
                 pass
+            elif src_ext in (".doc", ".odt", ".rtf") and _libreoffice_convert(input_path, "docx", out_path, cancel_event):
+                pass
+            elif src_ext in (".doc", ".odt", ".xlsx", ".pptx"):
+                return ConversionResult(
+                    False,
+                    message=f"Converting {src_ext.upper()} to DOCX requires LibreOffice (click 'Engines -> Install Free LibreOffice').",
+                )
             else:
                 from docx import Document
                 plain = sanitize_xml_text(_source_to_plain_text(input_path, cancel_event))
@@ -303,7 +587,10 @@ def process_document(
         elif target_fmt == "md":
             if progress_cb:
                 progress_cb(45, "Converting to Markdown...")
-            if src_ext == ".docx":
+            if src_ext == ".pdf":
+                from src.engines.pdf_engine import extract_pdf_markdown
+                out_path.write_text(extract_pdf_markdown(input_path, cancel_event), encoding="utf-8")
+            elif src_ext == ".docx":
                 import mammoth
                 with open(input_path, "rb") as f:
                     res = mammoth.convert_to_markdown(f)

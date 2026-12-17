@@ -8,10 +8,10 @@ from pathlib import Path
 from typing import Any
 
 APP_NAME = "AnyFile Desk"
-APP_VERSION = "1.1.2"
+APP_VERSION = "1.2.0"
 APP_TAGLINE = "Convert & compress any file — video, audio, images, PDFs & documents"
 APP_ID = "AnyFileDesk"
-APP_LICENSE = "GNU GPL v3.0"
+APP_LICENSE = "GNU AGPL v3.0"
 APP_REPO_SLUG = "NoobNo3/anyfile-desk"
 APP_REPO_URL = f"https://github.com/{APP_REPO_SLUG}"
 APP_RELEASES_URL = f"{APP_REPO_URL}/releases"
@@ -20,9 +20,9 @@ APP_LATEST_RELEASE_API = f"https://api.github.com/repos/{APP_REPO_SLUG}/releases
 CATEGORY_EXTENSIONS: dict[str, set[str]] = {
     "video": {".mp4", ".mkv", ".mov", ".avi", ".webm", ".wmv", ".flv", ".m4v", ".ts", ".3gp"},
     "audio": {".mp3", ".m4a", ".wav", ".flac", ".ogg", ".aac", ".wma", ".opus", ".aiff"},
-    "image": {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff", ".tif", ".gif", ".ico", ".jfif"},
+    "image": {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff", ".tif", ".gif", ".ico", ".jfif", ".heic", ".heif", ".avif"},
     "pdf": {".pdf"},
-    "document": {".docx", ".txt", ".md", ".markdown", ".html", ".htm", ".rtf"},
+    "document": {".docx", ".doc", ".odt", ".rtf", ".txt", ".md", ".markdown", ".html", ".htm", ".xlsx", ".pptx", ".epub"},
 }
 
 CATEGORY_LABELS: dict[str, str] = {
@@ -230,5 +230,3 @@ def format_bytes(num_bytes: int | float) -> str:
             return f"{size:.2f} {unit}" if unit in ("MB", "GB") else f"{size:.1f} {unit}"
         size /= 1024.0
     return f"{size:.2f} GB"
-
-

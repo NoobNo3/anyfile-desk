@@ -16,7 +16,9 @@ from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
+    QLineEdit,
     QMainWindow,
     QMessageBox,
     QProgressBar,
@@ -45,7 +47,15 @@ from src.config import (
 )
 from src.ui.drop_zone import FileDropZone
 from src.ui.worker import ConversionWorker
-from src.utils.binaries import get_detailed_engine_versions, get_engine_status
+from src.engines.image_engine import AVIF_AVAILABLE
+from src.engines.pdf_engine import PASSWORD_REQUIRED_PREFIX
+from src.utils.binaries import (
+    find_libreoffice,
+    get_detailed_engine_versions,
+    get_engine_status,
+    install_libreoffice_via_winget,
+    is_winget_available,
+)
 from src.utils.subprocess_helper import reveal_in_folder
 from src.utils.updater import (
     ReleaseInfo,
@@ -94,11 +104,20 @@ class UpdateDownloadThread(QThread):
             self.finished_download.emit(False, "", str(exc))
 
 
+class LibreOfficeInstallThread(QThread):
+    finished_install = Signal(bool, str)
+
+    def run(self):
+        ok, msg = install_libreoffice_via_winget()
+        self.finished_install.emit(ok, msg)
+
+
 class EngineStatusDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle(f"{APP_NAME} — Installed Engines")
-        self.setMinimumWidth(540)
+        self.setMinimumWidth(560)
+        self._lo_thread: LibreOfficeInstallThread | None = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 18)
@@ -108,9 +127,64 @@ class EngineStatusDialog(QDialog):
         title.setStyleSheet("font-size: 16px; font-weight: 700; color: white;")
         layout.addWidget(title)
 
-        sub = QLabel("All engines run 100% locally on your PC — no files are ever uploaded online.")
+        sub = QLabel("All engines run locally on your PC — no files are ever uploaded online.")
         sub.setObjectName("HintLabel")
         layout.addWidget(sub)
+
+        self._cards_container = QVBoxLayout()
+        self._cards_container.setSpacing(8)
+        layout.addLayout(self._cards_container)
+        self._populate_engine_cards()
+
+        # Optional 1-click LibreOffice install card (only when LibreOffice isn't already installed)
+        self.lo_card = QFrame()
+        self.lo_card.setObjectName("Card")
+        lo_lay = QVBoxLayout(self.lo_card)
+        lo_lay.setContentsMargins(12, 10, 12, 10)
+        lo_lay.setSpacing(6)
+
+        lo_hdr = QLabel("<b>Optional: Free LibreOffice Engine (for Word / Excel / PowerPoint -> PDF)</b>")
+        lo_desc = QLabel(
+            "Keep the AnyFile Desk installer compact while unlocking full offline Office -> PDF fidelity "
+            "for PCs without Microsoft Word."
+        )
+        lo_desc.setObjectName("HintLabel")
+        lo_desc.setWordWrap(True)
+        lo_lay.addWidget(lo_hdr)
+        lo_lay.addWidget(lo_desc)
+
+        self.lbl_lo_status = QLabel("")
+        self.lbl_lo_status.setObjectName("HintLabel")
+        self.lbl_lo_status.setWordWrap(True)
+        self.lbl_lo_status.setVisible(False)
+        lo_lay.addWidget(self.lbl_lo_status)
+
+        lo_row = QHBoxLayout()
+        self.btn_install_lo = QPushButton("Install Free LibreOffice (1-Click via winget)")
+        self.btn_install_lo.setObjectName("SecondaryBtn")
+        self.btn_install_lo.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_install_lo.setEnabled(is_winget_available())
+        if not is_winget_available():
+            self.btn_install_lo.setToolTip("Requires Windows winget (Windows 10/11 App Installer).")
+        self.btn_install_lo.clicked.connect(self._install_libreoffice)
+        lo_row.addWidget(self.btn_install_lo)
+        lo_row.addStretch(1)
+        lo_lay.addLayout(lo_row)
+
+        self.lo_card.setVisible(find_libreoffice() is None)
+        layout.addWidget(self.lo_card)
+
+        btn_close = QPushButton("Close")
+        btn_close.setObjectName("PrimaryBtn")
+        btn_close.clicked.connect(self.accept)
+        layout.addWidget(btn_close)
+
+    def _populate_engine_cards(self):
+        while self._cards_container.count():
+            item = self._cards_container.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
 
         for name, ok, detail in get_engine_status():
             card = QFrame()
@@ -127,12 +201,29 @@ class EngineStatusDialog(QDialog):
             det.setWordWrap(True)
             row.addWidget(hdr)
             row.addWidget(det)
-            layout.addWidget(card)
+            self._cards_container.addWidget(card)
 
-        btn_close = QPushButton("Close")
-        btn_close.setObjectName("PrimaryBtn")
-        btn_close.clicked.connect(self.accept)
-        layout.addWidget(btn_close)
+    def _install_libreoffice(self):
+        if self._lo_thread and self._lo_thread.isRunning():
+            return
+        self.btn_install_lo.setEnabled(False)
+        self.lbl_lo_status.setVisible(True)
+        self.lbl_lo_status.setStyleSheet("color: #60A5FA;")
+        self.lbl_lo_status.setText("Installing official LibreOffice silently via winget (may take 1-3 minutes)...")
+        self._lo_thread = LibreOfficeInstallThread(self)
+        self._lo_thread.finished_install.connect(self._on_lo_installed)
+        self._lo_thread.start()
+
+    def _on_lo_installed(self, ok: bool, msg: str):
+        self.lbl_lo_status.setVisible(True)
+        self.lbl_lo_status.setStyleSheet("color: #4ADE80;" if ok else "color: #FBBF24;")
+        self.lbl_lo_status.setText(msg)
+        if ok:
+            self._populate_engine_cards()
+            if find_libreoffice():
+                self.lo_card.setVisible(False)
+        else:
+            self.btn_install_lo.setEnabled(is_winget_available())
 
 
 class WhatsNewDialog(QDialog):
@@ -652,7 +743,7 @@ class MainWindow(QMainWindow):
         self.btn_start.setObjectName("PrimaryBtn")
         self.btn_start.setEnabled(False)
         self.btn_start.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_start.clicked.connect(self._start_processing)
+        self.btn_start.clicked.connect(lambda _=False: self._start_processing())
         act_row.addWidget(self.btn_start, 1)
 
         self.btn_cancel = QPushButton("Cancel")
@@ -926,6 +1017,7 @@ class MainWindow(QMainWindow):
         self.vid_aud_fmt.addItem("MP3 — High Quality (Universal)", "mp3")
         self.vid_aud_fmt.addItem("M4A — Instant Lossless Copy", "m4a")
         self.vid_aud_fmt.addItem("WAV — Uncompressed Studio PCM", "wav")
+        self.vid_aud_fmt.addItem("OPUS — Ultra-Compact Modern Audio", "opus")
         self.vid_aud_fmt.addItem("FLAC — Lossless Compressed", "flac")
         self.vid_aud_fmt.addItem("OGG — Compact Vorbis", "ogg")
         row3.addWidget(self.vid_aud_fmt, 1)
@@ -955,8 +1047,15 @@ class MainWindow(QMainWindow):
         row_fmt = QHBoxLayout()
         row_fmt.addWidget(QLabel("Output Format:"))
         self.aud_fmt = QComboBox()
-        for f in ("mp3", "m4a", "wav", "flac", "ogg", "aac"):
-            self.aud_fmt.addItem(f.upper(), f)
+        for f, lbl in (
+            ("mp3", "MP3"),
+            ("m4a", "M4A (AAC)"),
+            ("opus", "OPUS (Compact)"),
+            ("wav", "WAV"),
+            ("flac", "FLAC"),
+            ("ogg", "OGG"),
+        ):
+            self.aud_fmt.addItem(lbl, f)
         row_fmt.addWidget(self.aud_fmt, 1)
 
         row_fmt.addSpacing(12)
@@ -1050,7 +1149,9 @@ class MainWindow(QMainWindow):
         self.img_size_fmt = QComboBox()
         self.img_size_fmt.addItem("JPG (Best for photos & forms)", "jpg")
         self.img_size_fmt.addItem("WebP (Smallest modern web format)", "webp")
-        self.img_size_fmt.addItem("PNG (Lossless / transparent)", "png")
+        if AVIF_AVAILABLE:
+            self.img_size_fmt.addItem("AVIF (Next-gen ultra-compact)", "avif")
+        self.img_size_fmt.addItem("PNG (Lossless / OxiPNG optimized)", "png")
         row0b.addWidget(self.img_size_fmt, 1)
         p0_l.addLayout(row0b)
         p0_l.addStretch(1)
@@ -1087,7 +1188,8 @@ class MainWindow(QMainWindow):
         row2 = QHBoxLayout()
         row2.addWidget(QLabel("Target Format:"))
         self.img_conv_fmt = QComboBox()
-        for f in ("jpg", "png", "webp", "bmp", "tiff", "gif", "ico"):
+        img_fmts = ["jpg", "png", "webp"] + (["avif"] if AVIF_AVAILABLE else []) + ["bmp", "tiff", "gif", "ico"]
+        for f in img_fmts:
             self.img_conv_fmt.addItem(f.upper(), f)
         self.img_conv_fmt.setCurrentIndex(2)
         row2.addWidget(self.img_conv_fmt, 1)
@@ -1129,10 +1231,12 @@ class MainWindow(QMainWindow):
         lay.addWidget(hdr)
 
         self.pdf_mode = QComboBox()
-        self.pdf_mode.addItem("Compress PDF Size (pypdf + qpdf)", "compress")
+        self.pdf_mode.addItem("Compress PDF Size (PyMuPDF + qpdf)", "compress")
         self.pdf_mode.addItem("Convert PDF Pages -> Images (PNG / JPG / WebP)", "to_images")
-        self.pdf_mode.addItem("Convert PDF -> Word (.docx)", "to_docx")
+        self.pdf_mode.addItem("Convert PDF -> Editable Word (.docx)", "to_docx")
         self.pdf_mode.addItem("Merge Multiple Queued PDFs into One", "merge")
+        self.pdf_mode.addItem("Split / Extract Page Range (e.g. 1-3, 5)", "split")
+        self.pdf_mode.addItem("Rotate PDF Pages (90° / 180° / 270°)", "rotate")
         lay.addWidget(self.pdf_mode)
 
         self.pdf_sub = QStackedWidget()
@@ -1204,13 +1308,22 @@ class MainWindow(QMainWindow):
         p1_l.addStretch(1)
         self.pdf_sub.addWidget(p1)
 
-        # Sub 2: PDF -> DOCX
+        # Sub 2: PDF -> DOCX (with Conversion Engine selector)
         p2 = QWidget()
         p2_l = QVBoxLayout(p2)
         p2_l.setContentsMargins(0, 4, 0, 0)
+        p2_l.setSpacing(8)
+        row2 = QHBoxLayout()
+        row2.addWidget(QLabel("Conversion Mode:"))
+        self.pdf_docx_engine = QComboBox()
+        self.pdf_docx_engine.addItem("Auto — Editable Layout (pdf2docx + PyMuPDF)", "auto")
+        self.pdf_docx_engine.addItem("Microsoft Word / LibreOffice (Installed Suite)", "office")
+        self.pdf_docx_engine.addItem("Visual Page Copy (For Scanned Image PDFs)", "visual")
+        row2.addWidget(self.pdf_docx_engine, 1)
+        p2_l.addLayout(row2)
         h2 = QLabel(
-            "Automatically unlocks restricted PDFs with qpdf and converts them into editable Word (.docx) documents "
-            "with real text, tables, and cropped logos (only genuinely scanned image-only pages use visual fallback)."
+            "Automatically unlocks copy-restricted PDFs with qpdf, then reconstructs editable paragraphs, "
+            "tables, colors, and inline images using pdf2docx + PyMuPDF."
         )
         h2.setObjectName("HintLabel")
         h2.setWordWrap(True)
@@ -1228,6 +1341,50 @@ class MainWindow(QMainWindow):
         p3_l.addWidget(h3)
         p3_l.addStretch(1)
         self.pdf_sub.addWidget(p3)
+
+        # Sub 4: Split / Extract Pages
+        p4 = QWidget()
+        p4_l = QVBoxLayout(p4)
+        p4_l.setContentsMargins(0, 4, 0, 0)
+        p4_l.setSpacing(8)
+        row4 = QHBoxLayout()
+        row4.addWidget(QLabel("Pages to Extract:"))
+        self.pdf_split_range = QLineEdit()
+        self.pdf_split_range.setPlaceholderText("e.g. 1-3, 5, 7-9")
+        self.pdf_split_range.setText("1")
+        row4.addWidget(self.pdf_split_range, 1)
+        p4_l.addLayout(row4)
+        h4 = QLabel("Enter 1-based page numbers or ranges separated by commas (e.g. 1-3, 5).")
+        h4.setObjectName("HintLabel")
+        h4.setWordWrap(True)
+        p4_l.addWidget(h4)
+        p4_l.addStretch(1)
+        self.pdf_sub.addWidget(p4)
+
+        # Sub 5: Rotate Pages
+        p5 = QWidget()
+        p5_l = QVBoxLayout(p5)
+        p5_l.setContentsMargins(0, 4, 0, 0)
+        p5_l.setSpacing(8)
+        row5 = QHBoxLayout()
+        row5.addWidget(QLabel("Rotate Clockwise:"))
+        self.pdf_rotate_angle = QComboBox()
+        self.pdf_rotate_angle.addItem("90° Right", 90)
+        self.pdf_rotate_angle.addItem("180° Upside Down", 180)
+        self.pdf_rotate_angle.addItem("270° (90° Left)", 270)
+        row5.addWidget(self.pdf_rotate_angle, 1)
+        row5.addSpacing(10)
+        row5.addWidget(QLabel("Pages:"))
+        self.pdf_rotate_range = QLineEdit()
+        self.pdf_rotate_range.setPlaceholderText("All (or e.g. 1, 3-4)")
+        row5.addWidget(self.pdf_rotate_range, 1)
+        p5_l.addLayout(row5)
+        h5 = QLabel("Leave Pages blank to rotate every page in the PDF.")
+        h5.setObjectName("HintLabel")
+        h5.setWordWrap(True)
+        p5_l.addWidget(h5)
+        p5_l.addStretch(1)
+        self.pdf_sub.addWidget(p5)
 
         self.pdf_mode.currentIndexChanged.connect(self.pdf_sub.setCurrentIndex)
         lay.addWidget(self.pdf_sub, 1)
@@ -1258,8 +1415,8 @@ class MainWindow(QMainWindow):
         lay.addLayout(row)
 
         hint = QLabel(
-            "Supports PDF, DOCX, Markdown (.md), HTML, RTF, and TXT.\n"
-            "PDF -> DOCX uses the unified qpdf + editable layout pipeline so text and tables remain editable in Word."
+            "Supports PDF, DOCX, DOC, ODT, RTF, XLSX, PPTX, EPUB, Markdown (.md), HTML, and TXT.\n"
+            "PDF -> DOCX uses pdf2docx + PyMuPDF; Office -> PDF uses Microsoft Word, LibreOffice (1-click in Engines), or Styled Edge PDF."
         )
         hint.setObjectName("HintLabel")
         hint.setWordWrap(True)
@@ -1445,14 +1602,18 @@ class MainWindow(QMainWindow):
             val = self.pdf_target_val.value()
             unit = self.pdf_target_unit.currentData() or "MB"
             target_mb = val / 1024.0 if unit == "KB" else (val * 1024.0 if unit == "GB" else val)
+            pdf_mode = self.pdf_mode.currentData()
             return {
-                "mode": self.pdf_mode.currentData(),
+                "mode": pdf_mode,
                 "preset": self.pdf_preset.currentData(),
                 "target_size_val": val,
                 "target_size_unit": unit,
                 "target_mb": target_mb,
                 "image_format": self.pdf_img_fmt.currentData(),
                 "dpi": self.pdf_dpi.currentData(),
+                "docx_engine": self.pdf_docx_engine.currentData(),
+                "page_range": self.pdf_split_range.text().strip() if pdf_mode == "split" else self.pdf_rotate_range.text().strip(),
+                "rotate_angle": self.pdf_rotate_angle.currentData(),
             }
         return {"format": self.doc_fmt.currentData()}
 
@@ -1465,11 +1626,13 @@ class MainWindow(QMainWindow):
         if running:
             self.btn_open_folder.setVisible(False)
 
-    def _start_processing(self):
+    def _start_processing(self, extra_options: dict | None = None):
         files = self.drop_zone.files
         if not files:
             return
         options = self._gather_options()
+        if extra_options:
+            options.update(extra_options)
         out_dir = None if self.chk_same_folder.isChecked() else self._custom_out_dir
 
         self._last_outputs = []
@@ -1505,6 +1668,16 @@ class MainWindow(QMainWindow):
             self.progress_bar.setValue(0)
             self.lbl_status.setStyleSheet("color: #F87171;")
             self.lbl_status.setText(message)
+            if PASSWORD_REQUIRED_PREFIX in message:
+                pw, ok = QInputDialog.getText(
+                    self,
+                    f"{APP_NAME} — Password-Protected PDF",
+                    "This PDF requires an open password to process:",
+                    QLineEdit.EchoMode.Password,
+                )
+                if ok and pw:
+                    self._start_processing({"password": pw})
+                return
             if "Cancelled" not in message:
                 QMessageBox.warning(self, APP_NAME, message)
 
