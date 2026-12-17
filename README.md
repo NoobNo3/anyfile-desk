@@ -21,7 +21,7 @@
 
 <p align="center">
   <a href="#-download"><strong>Download</strong></a> &middot;
-  <a href="#-screenshots"><strong>Screenshots</strong></a> &middot;
+  <a href="#-features"><strong>Features</strong></a> &middot;
   <a href="https://github.com/NoobNo3/anyfile-desk/releases/latest"><strong>Latest Release</strong></a> &middot;
   <a href="https://github.com/NoobNo3/anyfile-desk/issues/new"><strong>Report a Bug / Request a Feature</strong></a>
 </p>
@@ -37,41 +37,32 @@
 
 ## ⬇️ Download
 
-Open the [latest release](https://github.com/NoobNo3/anyfile-desk/releases/latest) and pick the Windows package you prefer:
+Click a direct link below or open the [latest release](https://github.com/NoobNo3/anyfile-desk/releases/latest) to grab the Windows package you prefer:
 
+<!-- DOWNLOAD_TABLE_START -->
 | Operating system | File | Notes |
 | :--- | :--- | :--- |
-| 🪟 **Windows 10 / 11 (Installer)** | `AnyFileDesk-Setup-<version>-x64.exe` | Recommended installer with Start Menu & desktop shortcut |
-| 📦 **Windows 10 / 11 (Portable)** | `AnyFileDesk-Portable-<version>-x64.zip` | Unzip and run — no installation needed; keeps settings next to it |
+| 🪟 **Windows 10 / 11 (Installer)** | [**Download Latest Installer (`.exe`)**](https://github.com/NoobNo3/anyfile-desk/releases/latest) | Recommended solid-compressed offline installer with all engines, Start Menu & desktop shortcut |
+| 📦 **Windows 10 / 11 (Portable)** | [**Download Latest Portable (`.zip`)**](https://github.com/NoobNo3/anyfile-desk/releases/latest) | Unzip and run — no installation needed; keeps settings next to it |
+<!-- DOWNLOAD_TABLE_END -->
 
-*Tip: Updates are bundled once daily at **7:00 AM IST** whenever new fixes or features ship, with versioned filenames so multiple downloads never clash.*
+> [!TIP]
+> **Windows SmartScreen Note:** Because current community releases are not yet signed with a commercial code-signing certificate, Windows SmartScreen may show *"Windows protected your PC"* on first install. Click **More info → Run anyway**, and verify the build's SHA-256 checksum on the Releases page. See [CODE_SIGNING.md](CODE_SIGNING.md) for full details and our free open-source signing policy.
+
+*Updates are also built right into the app (**About → Check for updates**) with silent 1-click installation.*
 
 ---
 
 ## ✨ Features
 
-* 🎬 **Video Conversion & Compression** — Convert between MP4, MKV, MOV, WebM, AVI, and GIF using bundled FFmpeg. Compress by target file size (**KB / MB / GB**), resolution (`1080p`, `720p`, `480p`), or frame rate (`60 fps`, `30 fps`, `24 fps`) with built-in **`(i)` size estimator** guidance.
-* 🎵 **Audio Conversion & Compression** — Convert and shrink MP3, WAV, FLAC, AAC, M4A, and OGG files cleanly with bitrate or target-size controls.
-* 🖼️ **Image Conversion & Optimization** — Convert PNG, JPG, WebP, BMP, TIFF, and ICO, or shrink images to an exact **KB / MB** size limit while keeping crisp visual quality.
-* 📄 **PDF Toolkit** — Compress PDFs with bundled `qpdf`, merge or split pages, convert images to PDF, and convert **PDF to DOCX** (with automatic fallback rendering for scanned/image PDFs).
-* 📝 **Document Conversion** — Clean local document processing powered by non-AGPL open-source Python libraries (`python-docx`, `pypdf`, `pypdfium2`, `img2pdf`).
-* 📂 **Smart Output Controls** — Save right next to the original file or in a custom folder, with one-click **Show in folder** reveal in Windows File Explorer.
+* 🎬 **Video Conversion & Compression** — Convert between MP4, MKV, MOV, WebM, AVI, and GIF using bundled FFmpeg. Compress by smart target file size (**KB / MB / GB**), resolution (`1080p`, `720p`, `480p`), or frame rate (`60 fps`, `30 fps`, `24 fps`) with built-in **`(i)` size estimator** guidance.
+* 🎵 **Audio Conversion & Compression** — Convert and shrink MP3, WAV, FLAC, AAC, M4A, and OGG files cleanly with bitrate or adaptive target-size controls.
+* 🖼️ **Image Conversion & Optimization** — Convert PNG, JPG, WebP, BMP, TIFF, and ICO, shrink images to an exact **KB / MB** size limit, or merge multiple images into a single PDF.
+* 📄 **PDF Toolkit** — Compress PDFs with bundled `qpdf`, merge pages, export pages to images, and convert **PDF to Word (`.docx`)** with automatic decryption and crisp 200 DPI fallback for scanned pages, tables, barcodes, and subset fonts.
+* 📝 **Document Conversion** — Unified local conversions across PDF, DOCX, Markdown, HTML, RTF, and TXT powered by non-AGPL open-source Python libraries (`python-docx`, `pypdf`, `pypdfium2`, `pdfplumber`, `img2pdf`).
+* 🔄 **Built-In Auto-Updater & What's New** — Inspect live bundled engine versions in **About**, check for updates automatically, install new releases silently in 1 click, and review changes on first launch.
+* 📂 **Smart Output Controls** — Save right next to the original file or in a custom folder, with one-click **Show in Folder** reveal in Windows File Explorer.
 * 🌙 **Modern Dark-Mode Desktop UI** — Built natively with **PySide6 (Qt 6)** for crisp typography, responsive progress indicators, and zero browser bloat.
-* 🔒 **Built-In Quality & Security Automation** — Automated unit tests, visual UI QA checks, and SHA-256 checksums published on every release.
-
----
-
-## 🖼️ Screenshots
-
-<!-- SCREENSHOTS_START -->
-| Home | Video |
-| :---: | :---: |
-| ![Home](assets/screenshots/01_home.png) | ![Video](assets/screenshots/02_video.png) |
-
-| Audio & Images | PDF & Docs |
-| :---: | :---: |
-| ![Audio & Images](assets/screenshots/03_audio_images.png) | ![PDF & Docs](assets/screenshots/04_pdf_docs.png) |
-<!-- SCREENSHOTS_END -->
 
 ---
 
@@ -91,19 +82,21 @@ pip install -r requirements.txt
 ./scripts/fetch_engines.ps1
 
 # 4. Run in development mode
-./RUN_DEV.bat
+./RUN_APP.bat
 ```
 
 To build the standalone Windows Installer (`.exe`) and Portable archive (`.zip`), run `./BUILD_INSTALLER.bat`.
 
 ---
 
-## 💬 Community
+## 💬 Community & Policies
 
-* 🐛 **Bug reports & feature ideas:** [Open an issue](https://github.com/NoobNo3/anyfile-desk/issues/new) — once shipped in the next daily release, a direct download link is posted right on the issue so you can test and reply with follow-up feedback.
-* 🤝 **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines on submitting improvements or reporting bugs.
-* 🔐 **Security policy:** See [SECURITY.md](SECURITY.md) for how vulnerabilities and build verification are handled.
-* 📦 **Releases & changelogs:** Browse all versioned Installer & Portable builds on the [Releases page](https://github.com/NoobNo3/anyfile-desk/releases).
+* 🐛 **Bug reports & feature ideas:** [Open an issue](https://github.com/NoobNo3/anyfile-desk/issues/new)
+* 🤝 **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md)
+* 📜 **Code of Conduct:** See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+* ♿ **Accessibility:** See [ACCESSIBILITY.md](ACCESSIBILITY.md)
+* 🔐 **Security & Code Signing:** See [SECURITY.md](SECURITY.md) and [CODE_SIGNING.md](CODE_SIGNING.md)
+* 📦 **Releases & changelogs:** Browse all versioned Installer & Portable builds on the [Releases page](https://github.com/NoobNo3/anyfile-desk/releases)
 
 ---
 
@@ -111,6 +104,6 @@ To build the standalone Windows Installer (`.exe`) and Portable archive (`.zip`)
 
 * **Code:** Released under the [GNU General Public License v3.0 (GPL-3.0)](LICENSE) &copy; [NoobNo3](https://github.com/NoobNo3).
 * **Media Engine:** Bundles official [FFmpeg](https://ffmpeg.org/) (`ffmpeg.exe` & `ffprobe.exe`) Windows builds by [GyanD/codexffmpeg](https://github.com/GyanD/codexffmpeg), licensed under the GPL-3.0.
-* **PDF Engine:** Bundles [qpdf](https://github.com/qpdf/qpdf) for fast local PDF compression and optimization, licensed under the Apache-2.0 License.
+* **PDF Engine:** Bundles [qpdf](https://github.com/qpdf/qpdf) for fast local PDF compression, optimization, and decryption, licensed under the Apache-2.0 License.
 * **Desktop UI:** Built with [PySide6 (Qt for Python)](https://doc.qt.io/qtforpython-6/), licensed under the LGPL-3.0.
 * **Python Libraries:** Uses open-source, non-AGPL libraries including [pypdf](https://github.com/py-pdf/pypdf) (BSD-3-Clause), [pypdfium2](https://github.com/pypdfium2-team/pypdfium2) (Apache-2.0 / BSD-3-Clause), [python-docx](https://github.com/python-openxml/python-docx) (MIT), [img2pdf](https://gitlab.mister-muffin.de/josch/img2pdf) (LGPL-3.0), and [Pillow](https://python-pillow.org/) (MIT-CMU).

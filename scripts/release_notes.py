@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate Vela Player-style GitHub release notes and post friendly issue updates."""
+"""Generate Vela Player-style GitHub release notes, update README download links, and notify issues."""
 
 from __future__ import annotations
 
@@ -22,15 +22,18 @@ API_BASE = f"https://api.github.com/repos/{REPO}"
 
 
 def run_git(args: list[str]) -> str:
-    proc = subprocess.run(
-        ["git", *args],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    return proc.stdout.strip()
+    try:
+        proc = subprocess.run(
+            ["git", *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        return proc.stdout.strip()
+    except OSError:
+        return ""
 
 
 def gh_request(method: str, path: str, payload: dict[str, Any] | None = None) -> Any:
@@ -76,7 +79,8 @@ def get_commits(prev_tag: str) -> list[dict[str, str]]:
         sha = parts[0].strip()
         subject = parts[1].strip()
         body = parts[2].strip() if len(parts) > 2 else ""
-        if subject.lower().startswith("chore: upgrade releases"):
+        low = subject.lower()
+        if low.startswith("chore: upgrade releases") or low.startswith("chore: update readme download links"):
             continue
         commits.append({"sha": sha, "subject": subject, "body": body})
     return commits
@@ -104,9 +108,9 @@ def pick_category(title: str, labels: list[str]) -> tuple[str, str]:
 
     if "dependencies" in lbls or "github-actions" in lbls or low.startswith(("deps:", "bump ", "chore(deps)")):
         return ("deps", "📦")
-    if any(k in low for k in ("startup", "faster", "speed", "performance", "memory", "optimiz")) or "performance" in lbls or low.startswith("perf"):
+    if any(k in low for k in ("startup", "faster", "speed", "performance", "memory", "optimiz", "shrink", "size")) or "performance" in lbls or low.startswith("perf"):
         return ("perf", "⚡")
-    if any(k in low for k in ("ui", "ux", "icon", "theme", "dark mode", "checkbox", "tick", "layout", "tooltip", "info button")) and "bug" not in lbls:
+    if any(k in low for k in ("ui", "ux", "icon", "theme", "dark mode", "checkbox", "tick", "layout", "tooltip", "info button", "about", "what's new")) and "bug" not in lbls:
         return ("ui", "🎨")
     if "enhancement" in lbls or "feature" in lbls or low.startswith(("feat", "add ", "support ")):
         return ("feature", "✨")
@@ -135,6 +139,22 @@ def sha256_file(path: Path) -> str:
 def human_size(num_bytes: int) -> str:
     mb = num_bytes / (1024 * 1024)
     return f"{mb:.1f} MB"
+
+
+def find_staged_assets(assets_dir: Path) -> tuple[Path | None, Path | None, list[Path]]:
+    installer_file: Path | None = None
+    portable_file: Path | None = None
+    all_assets: list[Path] = []
+    if assets_dir.exists():
+        for p in sorted(assets_dir.iterdir(), key=lambda x: x.name.lower()):
+            if p.is_file():
+                all_assets.append(p)
+                low = p.name.lower()
+                if ("installer" in low or "setup" in low) and low.endswith(".exe"):
+                    installer_file = p
+                elif "portable" in low and low.endswith(".zip"):
+                    portable_file = p
+    return installer_file, portable_file, all_assets
 
 
 def build_changelog_items(commits: list[dict[str, str]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -245,26 +265,15 @@ def generate_release_notes(prev_tag: str, new_tag: str, assets_dir: Path, output
     lines.append("## ⬇️ Download for Windows")
     lines.append("")
 
-    setup_file: Path | None = None
-    portable_file: Path | None = None
-    all_assets: list[Path] = []
-    if assets_dir.exists():
-        for p in sorted(assets_dir.iterdir()):
-            if p.is_file():
-                all_assets.append(p)
-                low = p.name.lower()
-                if "setup" in low and low.endswith(".exe"):
-                    setup_file = p
-                elif "portable" in low and low.endswith(".zip"):
-                    portable_file = p
+    installer_file, portable_file, all_assets = find_staged_assets(assets_dir)
 
     lines.append("| Operating system | Download | Notes |")
     lines.append("| :--- | :--- | :--- |")
-    if setup_file:
-        dl_url = f"https://github.com/{REPO}/releases/download/{new_tag}/{setup_file.name}"
+    if installer_file:
+        dl_url = f"https://github.com/{REPO}/releases/download/{new_tag}/{installer_file.name}"
         lines.append(
-            f"| 🪟 **Windows 10 / 11** | [`{setup_file.name}`]({dl_url}) ({human_size(setup_file.stat().st_size)}) "
-            f"| Recommended installer with Start Menu & desktop shortcut |"
+            f"| 🪟 **Windows 10 / 11 (Installer)** | [`{installer_file.name}`]({dl_url}) ({human_size(installer_file.stat().st_size)}) "
+            f"| Recommended solid-compressed offline installer with all engines & shortcuts |"
         )
     if portable_file:
         dl_url = f"https://github.com/{REPO}/releases/download/{new_tag}/{portable_file.name}"
@@ -285,6 +294,13 @@ def generate_release_notes(prev_tag: str, new_tag: str, assets_dir: Path, output
         lines.append("</details>")
 
     lines.append("")
+    lines.append(
+        "> **Windows SmartScreen Note:** Unsigned open-source builds may prompt *"
+        "Windows protected your PC*. Click **More info → Run anyway** after verifying the SHA-256 checksum above "
+        f"([Code Signing Policy](https://github.com/{REPO}/blob/main/CODE_SIGNING.md))."
+    )
+
+    lines.append("")
     lines.append("---")
     if prev_tag:
         lines.append(
@@ -296,6 +312,46 @@ def generate_release_notes(prev_tag: str, new_tag: str, assets_dir: Path, output
 
     output_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"[ok] Wrote Vela-style release notes to {output_path}")
+
+
+def update_readme_downloads(readme_path: Path, new_tag: str, assets_dir: Path) -> bool:
+    """Rewrite the README Download table with live clickable direct-download URLs."""
+    if not readme_path.is_file():
+        print(f"[warn] README not found at {readme_path}")
+        return False
+
+    installer_file, portable_file, _ = find_staged_assets(assets_dir)
+    inst_name = installer_file.name if installer_file else f"AnyFileDesk-Installer-{new_tag}-x64.exe"
+    port_name = portable_file.name if portable_file else f"AnyFileDesk-Portable-{new_tag}-x64.zip"
+
+    inst_url = f"https://github.com/{REPO}/releases/download/{new_tag}/{inst_name}"
+    port_url = f"https://github.com/{REPO}/releases/download/{new_tag}/{port_name}"
+
+    inst_sz = f" ({human_size(installer_file.stat().st_size)})" if installer_file else ""
+    port_sz = f" ({human_size(portable_file.stat().st_size)})" if portable_file else ""
+
+    table_block = (
+        "<!-- DOWNLOAD_TABLE_START -->\n"
+        "| Operating system | File | Notes |\n"
+        "| :--- | :--- | :--- |\n"
+        f"| 🪟 **Windows 10 / 11 (Installer)** | [`{inst_name}`]({inst_url}){inst_sz} | Recommended solid-compressed offline installer with all engines, Start Menu & desktop shortcut |\n"
+        f"| 📦 **Windows 10 / 11 (Portable)** | [`{port_name}`]({port_url}){port_sz} | Unzip and run — no installation needed; keeps settings next to it |\n"
+        "<!-- DOWNLOAD_TABLE_END -->"
+    )
+
+    raw = readme_path.read_text(encoding="utf-8", errors="replace")
+    pattern = re.compile(r"<!-- DOWNLOAD_TABLE_START -->.*?<!-- DOWNLOAD_TABLE_END -->", re.DOTALL)
+    if not pattern.search(raw):
+        print("[warn] DOWNLOAD_TABLE_START/END markers not found in README.md")
+        return False
+
+    updated = pattern.sub(table_block, raw, count=1)
+    if updated != raw:
+        readme_path.write_text(updated, encoding="utf-8")
+        print(f"[ok] Updated clickable download links in {readme_path} for {new_tag}")
+        return True
+    print("[info] README download links already up to date.")
+    return False
 
 
 def notify_issues(prev_tag: str, new_tag: str) -> None:
@@ -364,6 +420,11 @@ def main() -> int:
     p_gen.add_argument("--assets-dir", required=True)
     p_gen.add_argument("--output", required=True)
 
+    p_readme = sub.add_parser("update-readme")
+    p_readme.add_argument("--readme", default="README.md")
+    p_readme.add_argument("--new-tag", required=True)
+    p_readme.add_argument("--assets-dir", required=True)
+
     p_not = sub.add_parser("notify-issues")
     p_not.add_argument("--prev-tag", default="")
     p_not.add_argument("--new-tag", required=True)
@@ -371,6 +432,8 @@ def main() -> int:
     args = parser.parse_args()
     if args.cmd == "generate":
         generate_release_notes(args.prev_tag, args.new_tag, Path(args.assets_dir), Path(args.output))
+    elif args.cmd == "update-readme":
+        update_readme_downloads(Path(args.readme), args.new_tag, Path(args.assets_dir))
     elif args.cmd == "notify-issues":
         notify_issues(args.prev_tag, args.new_tag)
     return 0

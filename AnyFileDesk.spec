@@ -27,6 +27,8 @@ a = Analysis(
         "pdfplumber",
         "img2pdf",
         "pypdf",
+        "src.whats_new",
+        "src.utils.updater",
     ] + pypdfium2_hidden + pypdfium2_raw_hidden,
     hookspath=[],
     hooksconfig={},

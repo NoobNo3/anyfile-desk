@@ -1,8 +1,8 @@
 ; AnyFile Desk - Inno Setup Installer Script
-; Builds a single offline Windows installer (AnyFileDesk_Setup.exe)
+; Builds a compact, solid-compressed offline Windows installer
 
 #define MyAppName "AnyFile Desk"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "AnyFile Desk Contributors"
 #define MyAppURL "https://github.com/NoobNo3/anyfile-desk"
 #define MyAppExeName "AnyFileDesk.exe"
@@ -16,34 +16,41 @@ AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}/issues
 AppUpdatesURL={#MyAppURL}/releases
+VersionInfoVersion={#MyAppVersion}.0
+VersionInfoCompany={#MyAppPublisher}
+VersionInfoProductName={#MyAppName}
+VersionInfoProductVersion={#MyAppVersion}
+VersionInfoDescription=AnyFile Desk Offline File Converter & Compressor Installer
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
 LicenseFile=..\LICENSE
+InfoBeforeFile=INCLUDED_ENGINES.txt
 OutputDir=..\Output
 OutputBaseFilename=AnyFileDesk_Setup
 SetupIconFile=..\assets\AnyFileDesk.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
-Compression=lzma2/max
+Compression=lzma2/ultra64
 SolidCompression=yes
+LZMAUseSeparateProcess=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
+CloseApplications=yes
+RestartApplications=no
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Types]
-Name: "full"; Description: "Full installation (Recommended - All File Types)"
-Name: "compact"; Description: "Compact installation (Images, PDF & Documents only)"
-Name: "custom"; Description: "Custom installation"; Flags: iscustom
+Name: "full"; Description: "Complete Offline Installation (All Engines Included)"
 
 [Components]
-Name: "core"; Description: "AnyFile Desk Core (Images, PDF & Document Engines)"; Types: full compact custom; Flags: fixed
-Name: "ffmpeg"; Description: "FFmpeg Engine (Video & Audio Compression/Conversion)"; Types: full
-Name: "qpdf"; Description: "qpdf Engine (Advanced Lossless PDF Structure Optimizer)"; Types: full
+Name: "core"; Description: "AnyFile Desk Core - Desktop UI, Image, PDF & Document Engines (Required)"; Types: full; Flags: fixed
+Name: "ffmpeg"; Description: "FFmpeg Engine - Offline Video & Audio Conversion/Compression (Required)"; Types: full; Flags: fixed
+Name: "qpdf"; Description: "qpdf Engine - Offline PDF Optimizer & Unlocker (Required)"; Types: full; Flags: fixed
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"

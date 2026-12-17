@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtCore import QThread, QTimer, Qt, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QIcon, QPixmap
 from PySide6.QtWidgets import (
+    QApplication,
     QButtonGroup,
     QCheckBox,
     QComboBox,
@@ -12,6 +14,7 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFileDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -27,22 +30,75 @@ from PySide6.QtWidgets import (
 from src.config import (
     APP_LICENSE,
     APP_NAME,
+    APP_RELEASES_URL,
+    APP_REPO_URL,
     APP_TAGLINE,
     APP_VERSION,
+    allowed_size_units_for_bytes,
     detect_category,
+    format_bytes,
     get_resource_path,
+    is_portable_mode,
+    load_settings,
+    save_settings,
+    smart_size_presets_for_bytes,
 )
 from src.ui.drop_zone import FileDropZone
 from src.ui.worker import ConversionWorker
-from src.utils.binaries import get_engine_status
+from src.utils.binaries import get_detailed_engine_versions, get_engine_status
 from src.utils.subprocess_helper import reveal_in_folder
+from src.utils.updater import (
+    ReleaseInfo,
+    download_release_file,
+    fetch_latest_release,
+    is_newer_version,
+    launch_silent_installer_and_relaunch,
+)
+from src.whats_new import build_whats_new_html
+
+
+class UpdateCheckThread(QThread):
+    checked = Signal(object, str)  # ReleaseInfo | None, error_message
+
+    def run(self):
+        try:
+            info = fetch_latest_release()
+            self.checked.emit(info, "")
+        except Exception as exc:
+            self.checked.emit(None, str(exc))
+
+
+class UpdateDownloadThread(QThread):
+    progress = Signal(int, int, int)  # pct, downloaded_bytes, total_bytes
+    finished_download = Signal(bool, str, str)  # ok, local_path, error_message
+
+    def __init__(self, url: str, filename: str, parent=None):
+        super().__init__(parent)
+        self.url = url
+        self.filename = filename
+        self._cancelled = False
+
+    def cancel(self):
+        self._cancelled = True
+
+    def run(self):
+        try:
+            local = download_release_file(
+                self.url,
+                self.filename,
+                progress_cb=lambda pct, dl, tot: self.progress.emit(pct, dl, tot),
+                cancel_check=lambda: self._cancelled,
+            )
+            self.finished_download.emit(True, str(local), "")
+        except Exception as exc:
+            self.finished_download.emit(False, "", str(exc))
 
 
 class EngineStatusDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle(f"{APP_NAME} — Installed Engines")
-        self.setMinimumWidth(520)
+        self.setMinimumWidth(540)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 18)
@@ -79,27 +135,81 @@ class EngineStatusDialog(QDialog):
         layout.addWidget(btn_close)
 
 
-class AboutDialog(QDialog):
+class WhatsNewDialog(QDialog):
+    def __init__(self, version: str | None = None, parent=None):
+        super().__init__(parent)
+        ver = (version or APP_VERSION).lstrip("v")
+        self.setWindowTitle(f"What's New in {APP_NAME} v{ver}")
+        self.setMinimumSize(540, 440)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 20, 22, 18)
+        layout.setSpacing(12)
+
+        top_row = QHBoxLayout()
+        png_path = get_resource_path("assets/AnyFileDesk.png")
+        if png_path.exists():
+            icon_lbl = QLabel()
+            icon_lbl.setPixmap(
+                QPixmap(str(png_path)).scaled(
+                    40, 40, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
+                )
+            )
+            top_row.addWidget(icon_lbl)
+            top_row.addSpacing(8)
+
+        hdr_col = QVBoxLayout()
+        hdr_col.setSpacing(2)
+        title = QLabel(f"What's New in {APP_NAME} v{ver}")
+        title.setStyleSheet("font-size: 18px; font-weight: 700; color: #FFFFFF;")
+        sub = QLabel("Thank you for updating! Every tool remains 100% offline, free, and open source.")
+        sub.setObjectName("HintLabel")
+        hdr_col.addWidget(title)
+        hdr_col.addWidget(sub)
+        top_row.addLayout(hdr_col, 1)
+        layout.addLayout(top_row)
+
+        browser = QTextBrowser()
+        browser.setOpenExternalLinks(True)
+        browser.setStyleSheet(
+            "background-color: #171A27; border: 1px solid #252A40; border-radius: 10px; padding: 12px; color: #E2E8F0;"
+        )
+        browser.setHtml(build_whats_new_html(ver))
+        layout.addWidget(browser, 1)
+
+        btn_row = QHBoxLayout()
+        btn_releases = QPushButton("Full Release Notes on GitHub")
+        btn_releases.setObjectName("SecondaryBtn")
+        btn_releases.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_releases.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(APP_RELEASES_URL)))
+        btn_row.addWidget(btn_releases)
+        btn_row.addStretch(1)
+
+        btn_ok = QPushButton("Got it")
+        btn_ok.setObjectName("PrimaryBtn")
+        btn_ok.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_ok.clicked.connect(self.accept)
+        btn_row.addWidget(btn_ok)
+        layout.addLayout(btn_row)
+
+
+class LicensesDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle(f"About {APP_NAME}")
-        self.setMinimumSize(520, 420)
+        self.setWindowTitle(f"{APP_NAME} — Third-Party Licenses")
+        self.setMinimumSize(540, 420)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(10)
 
-        title = QLabel(f"{APP_NAME} v{APP_VERSION}")
-        title.setStyleSheet("font-size: 18px; font-weight: 700; color: white;")
+        title = QLabel("Open-Source & Third-Party Licenses")
+        title.setStyleSheet("font-size: 16px; font-weight: 700; color: white;")
         layout.addWidget(title)
-
-        info = QLabel(f"{APP_TAGLINE}\nLicense: {APP_LICENSE} (Open Source)")
-        info.setObjectName("HintLabel")
-        layout.addWidget(info)
 
         browser = QTextBrowser()
         browser.setStyleSheet(
-            "background-color: #171A27; border: 1px solid #252A40; border-radius: 8px; padding: 8px; color: #CBD5E1;"
+            "background-color: #171A27; border: 1px solid #252A40; border-radius: 8px; padding: 10px; color: #CBD5E1;"
         )
         lic_file = get_resource_path("THIRD_PARTY_LICENSES.txt")
         if lic_file.exists():
@@ -108,8 +218,9 @@ class AboutDialog(QDialog):
             browser.setPlainText(
                 "Powered by open-source engines:\n"
                 "- FFmpeg (GPL v3 / LGPL)\n"
+                "- qpdf (Apache 2.0)\n"
                 "- Pillow (MIT-CMU)\n"
-                "- pypdf (BSD-3-Clause) & qpdf (Apache 2.0)\n"
+                "- pypdf (BSD-3-Clause)\n"
                 "- pypdfium2 / PDFium (Apache 2.0 / BSD-3-Clause)\n"
                 "- img2pdf (LGPL v3)\n"
                 "- pdfplumber, python-docx (MIT), mammoth (BSD-2-Clause)\n"
@@ -123,14 +234,269 @@ class AboutDialog(QDialog):
         layout.addWidget(btn_close)
 
 
+class AboutDialog(QDialog):
+    def __init__(self, parent=None, latest_release: ReleaseInfo | None = None):
+        super().__init__(parent)
+        self.setWindowTitle(f"About {APP_NAME}")
+        self.setMinimumSize(540, 520)
+
+        self._settings = load_settings()
+        self._latest_release: ReleaseInfo | None = latest_release
+        self._check_thread: UpdateCheckThread | None = None
+        self._dl_thread: UpdateDownloadThread | None = None
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 20, 22, 18)
+        layout.setSpacing(12)
+
+        # Top Vela-style branding header
+        hero = QHBoxLayout()
+        png_path = get_resource_path("assets/AnyFileDesk.png")
+        if png_path.exists():
+            logo = QLabel()
+            logo.setPixmap(
+                QPixmap(str(png_path)).scaled(
+                    54, 54, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
+                )
+            )
+            hero.addWidget(logo)
+            hero.addSpacing(10)
+
+        hero_col = QVBoxLayout()
+        hero_col.setSpacing(2)
+        mode_tag = "Portable" if is_portable_mode() else "Installed"
+        title = QLabel(f"{APP_NAME}")
+        title.setStyleSheet("font-size: 20px; font-weight: 700; color: #FFFFFF;")
+        ver_lbl = QLabel(f"Version v{APP_VERSION}  ({mode_tag})  •  {APP_LICENSE}")
+        ver_lbl.setStyleSheet("font-size: 12.5px; font-weight: 600; color: #60A5FA;")
+        tag_lbl = QLabel(APP_TAGLINE)
+        tag_lbl.setObjectName("HintLabel")
+        tag_lbl.setWordWrap(True)
+        hero_col.addWidget(title)
+        hero_col.addWidget(ver_lbl)
+        hero_col.addWidget(tag_lbl)
+        hero.addLayout(hero_col, 1)
+        layout.addLayout(hero)
+
+        # Engine Versions Card (Vela-inspired)
+        eng_card = QFrame()
+        eng_card.setObjectName("Card")
+        eng_lay = QVBoxLayout(eng_card)
+        eng_lay.setContentsMargins(14, 12, 14, 12)
+        eng_lay.setSpacing(8)
+
+        eng_hdr = QLabel("BUNDLED ENGINE & RUNTIME VERSIONS")
+        eng_hdr.setObjectName("SectionHeader")
+        eng_lay.addWidget(eng_hdr)
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(18)
+        grid.setVerticalSpacing(6)
+        versions = get_detailed_engine_versions()
+        for idx, (k, v) in enumerate(versions):
+            row = idx // 2
+            col = (idx % 2) * 2
+            lbl_k = QLabel(f"{k}:")
+            lbl_k.setStyleSheet("color: #94A3B8; font-weight: 600; font-size: 12px;")
+            lbl_v = QLabel(v)
+            lbl_v.setStyleSheet("color: #F8FAFC; font-size: 12px;")
+            grid.addWidget(lbl_k, row, col)
+            grid.addWidget(lbl_v, row, col + 1)
+        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(3, 1)
+        eng_lay.addLayout(grid)
+        layout.addWidget(eng_card)
+
+        # Software Updates Card (Vela-style auto-update toggle + 1-click silent install)
+        upd_card = QFrame()
+        upd_card.setObjectName("Card")
+        upd_lay = QVBoxLayout(upd_card)
+        upd_lay.setContentsMargins(14, 12, 14, 12)
+        upd_lay.setSpacing(8)
+
+        upd_hdr = QLabel("SOFTWARE UPDATES")
+        upd_hdr.setObjectName("SectionHeader")
+        upd_lay.addWidget(upd_hdr)
+
+        self.chk_auto_upd = QCheckBox("Check for updates automatically on startup")
+        self.chk_auto_upd.setChecked(bool(self._settings.get("auto_check_updates", True)))
+        self.chk_auto_upd.toggled.connect(self._on_auto_update_toggled)
+        upd_lay.addWidget(self.chk_auto_upd)
+
+        self.lbl_upd_status = QLabel("Click 'Check for updates' to see if a newer release is available.")
+        self.lbl_upd_status.setObjectName("HintLabel")
+        self.lbl_upd_status.setWordWrap(True)
+        upd_lay.addWidget(self.lbl_upd_status)
+
+        self.upd_progress = QProgressBar()
+        self.upd_progress.setRange(0, 100)
+        self.upd_progress.setValue(0)
+        self.upd_progress.setVisible(False)
+        upd_lay.addWidget(self.upd_progress)
+
+        upd_btn_row = QHBoxLayout()
+        self.btn_check_upd = QPushButton("Check for updates")
+        self.btn_check_upd.setObjectName("SecondaryBtn")
+        self.btn_check_upd.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_check_upd.clicked.connect(self._check_updates)
+        upd_btn_row.addWidget(self.btn_check_upd)
+
+        self.btn_install_upd = QPushButton("Download & Install Update")
+        self.btn_install_upd.setObjectName("PrimaryBtn")
+        self.btn_install_upd.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_install_upd.setVisible(False)
+        self.btn_install_upd.clicked.connect(self._download_and_install)
+        upd_btn_row.addWidget(self.btn_install_upd)
+        upd_btn_row.addStretch(1)
+        upd_lay.addLayout(upd_btn_row)
+        layout.addWidget(upd_card)
+
+        # Quick action links row (What's new, Licenses, GitHub)
+        links_row = QHBoxLayout()
+        btn_whats_new = QPushButton("What's new")
+        btn_whats_new.setObjectName("SecondaryBtn")
+        btn_whats_new.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_whats_new.clicked.connect(lambda: WhatsNewDialog(APP_VERSION, self).exec())
+        links_row.addWidget(btn_whats_new)
+
+        btn_licenses = QPushButton("Third-Party Licenses")
+        btn_licenses.setObjectName("SecondaryBtn")
+        btn_licenses.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_licenses.clicked.connect(lambda: LicensesDialog(self).exec())
+        links_row.addWidget(btn_licenses)
+
+        btn_github = QPushButton("GitHub Page")
+        btn_github.setObjectName("SecondaryBtn")
+        btn_github.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_github.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(APP_REPO_URL)))
+        links_row.addWidget(btn_github)
+        links_row.addStretch(1)
+        layout.addLayout(links_row)
+
+        layout.addStretch(1)
+
+        btn_close = QPushButton("Close")
+        btn_close.setObjectName("PrimaryBtn")
+        btn_close.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_close.clicked.connect(self.accept)
+        layout.addWidget(btn_close)
+
+        if self._latest_release and is_newer_version(self._latest_release.version, APP_VERSION):
+            self._show_available_update(self._latest_release)
+
+    def _on_auto_update_toggled(self, checked: bool):
+        self._settings["auto_check_updates"] = bool(checked)
+        save_settings(self._settings)
+
+    def _check_updates(self):
+        if self._check_thread and self._check_thread.isRunning():
+            return
+        self.btn_check_upd.setEnabled(False)
+        self.btn_install_upd.setVisible(False)
+        self.lbl_upd_status.setStyleSheet("color: #94A3B8;")
+        self.lbl_upd_status.setText("Checking GitHub Releases for updates...")
+
+        self._check_thread = UpdateCheckThread(self)
+        self._check_thread.checked.connect(self._on_check_finished)
+        self._check_thread.start()
+
+    def _on_check_finished(self, info: ReleaseInfo | None, err: str):
+        self.btn_check_upd.setEnabled(True)
+        if err or info is None:
+            self.lbl_upd_status.setStyleSheet("color: #FBBF24;")
+            self.lbl_upd_status.setText(f"Could not check for updates (offline or rate-limited): {err or 'No response'}")
+            return
+
+        self._latest_release = info
+        if is_newer_version(info.version, APP_VERSION):
+            self._show_available_update(info)
+        else:
+            self.lbl_upd_status.setStyleSheet("color: #4ADE80;")
+            self.lbl_upd_status.setText(f"You are up to date! AnyFile Desk v{APP_VERSION} is the latest release.")
+
+    def _show_available_update(self, info: ReleaseInfo):
+        self.lbl_upd_status.setStyleSheet("color: #60A5FA; font-weight: 600;")
+        if is_portable_mode() and info.portable_url:
+            sz = f" ({format_bytes(info.portable_size)})" if info.portable_size else ""
+            self.lbl_upd_status.setText(f"Update available: v{info.version}{sz}. Click below to download the portable ZIP.")
+            self.btn_install_upd.setText("Download Portable Update")
+            self.btn_install_upd.setVisible(True)
+        elif info.installer_url:
+            sz = f" ({format_bytes(info.installer_size)})" if info.installer_size else ""
+            self.lbl_upd_status.setText(
+                f"Update available: v{info.version}{sz}. One click downloads and installs silently with auto-relaunch."
+            )
+            self.btn_install_upd.setText("Download & Install Update")
+            self.btn_install_upd.setVisible(True)
+        else:
+            self.lbl_upd_status.setText(f"Update available: v{info.version}. Open GitHub Releases to download.")
+            self.btn_install_upd.setText("Open Release Page")
+            self.btn_install_upd.setVisible(True)
+
+    def _download_and_install(self):
+        info = self._latest_release
+        if not info:
+            return
+        if is_portable_mode() and info.portable_url:
+            url, fname = info.portable_url, info.portable_name
+        elif info.installer_url:
+            url, fname = info.installer_url, info.installer_name
+        else:
+            QDesktopServices.openUrl(QUrl(info.html_url))
+            return
+
+        if self._dl_thread and self._dl_thread.isRunning():
+            return
+
+        self.btn_install_upd.setEnabled(False)
+        self.btn_check_upd.setEnabled(False)
+        self.upd_progress.setValue(0)
+        self.upd_progress.setVisible(True)
+        self.lbl_upd_status.setStyleSheet("color: #94A3B8;")
+        self.lbl_upd_status.setText(f"Downloading {fname}...")
+
+        self._dl_thread = UpdateDownloadThread(url, fname, self)
+        self._dl_thread.progress.connect(self._on_dl_progress)
+        self._dl_thread.finished_download.connect(self._on_dl_finished)
+        self._dl_thread.start()
+
+    def _on_dl_progress(self, pct: int, downloaded: int, total: int):
+        self.upd_progress.setValue(pct)
+        if total > 0:
+            self.lbl_upd_status.setText(f"Downloading update... {pct}% ({format_bytes(downloaded)} / {format_bytes(total)})")
+        else:
+            self.lbl_upd_status.setText(f"Downloading update... {format_bytes(downloaded)}")
+
+    def _on_dl_finished(self, ok: bool, local_path: str, err: str):
+        self.btn_check_upd.setEnabled(True)
+        self.btn_install_upd.setEnabled(True)
+        if not ok or not local_path:
+            self.upd_progress.setVisible(False)
+            self.lbl_upd_status.setStyleSheet("color: #F87171;")
+            self.lbl_upd_status.setText(f"Update download failed: {err}")
+            return
+
+        pkg = Path(local_path)
+        if pkg.suffix.lower() == ".exe" and not is_portable_mode():
+            self.lbl_upd_status.setStyleSheet("color: #4ADE80; font-weight: 600;")
+            self.lbl_upd_status.setText("Installing update silently — AnyFile Desk will restart automatically...")
+            if launch_silent_installer_and_relaunch(pkg):
+                QTimer.singleShot(500, QApplication.quit)
+                return
+
+        self.lbl_upd_status.setStyleSheet("color: #4ADE80;")
+        self.lbl_upd_status.setText(f"Downloaded {pkg.name}. Opening folder...")
+        reveal_in_folder(pkg)
+
+
 class MainWindow(QMainWindow):
     CATEGORIES = ["video", "audio", "image", "pdf", "document"]
 
     def __init__(self, initial_files: list[str] | None = None):
         super().__init__()
         self.setWindowTitle(f"{APP_NAME}")
-        self.setMinimumSize(640, 690)
-        self.resize(670, 720)
+        self.setMinimumSize(650, 710)
+        self.resize(685, 740)
 
         icon_path = get_resource_path("assets/AnyFileDesk.ico")
         if icon_path.exists():
@@ -140,19 +506,26 @@ class MainWindow(QMainWindow):
         self._custom_out_dir: Path | None = None
         self._last_outputs: list[Path] = []
         self._worker: ConversionWorker | None = None
+        self._latest_release: ReleaseInfo | None = None
+        self._bg_update_thread: UpdateCheckThread | None = None
+        self._banner_dl_thread: UpdateDownloadThread | None = None
 
         central = QWidget()
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
         root.setContentsMargins(20, 18, 20, 18)
-        root.setSpacing(14)
+        root.setSpacing(13)
 
         # 1. Header Bar
         header = QHBoxLayout()
         png_path = get_resource_path("assets/AnyFileDesk.png")
         if png_path.exists():
             logo = QLabel()
-            logo.setPixmap(QPixmap(str(png_path)).scaled(42, 42, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+            logo.setPixmap(
+                QPixmap(str(png_path)).scaled(
+                    42, 42, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
+                )
+            )
             header.addWidget(logo)
             header.addSpacing(8)
 
@@ -175,10 +548,40 @@ class MainWindow(QMainWindow):
         btn_about = QPushButton("About")
         btn_about.setObjectName("SecondaryBtn")
         btn_about.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_about.clicked.connect(lambda: AboutDialog(self).exec())
+        btn_about.clicked.connect(self._open_about_dialog)
         header.addWidget(btn_about)
 
         root.addLayout(header)
+
+        # Optional non-intrusive Update Banner (hidden unless a newer release is detected)
+        self.update_banner = QFrame()
+        self.update_banner.setObjectName("Card")
+        self.update_banner.setStyleSheet(
+            "QFrame#Card { background-color: #16233B; border: 1px solid #3B82F6; border-radius: 10px; }"
+        )
+        ub_row = QHBoxLayout(self.update_banner)
+        ub_row.setContentsMargins(12, 8, 12, 8)
+        ub_row.setSpacing(10)
+        self.lbl_update_banner = QLabel("")
+        self.lbl_update_banner.setStyleSheet("color: #E2E8F0; font-size: 12.5px; font-weight: 500;")
+        ub_row.addWidget(self.lbl_update_banner, 1)
+
+        self.btn_banner_install = QPushButton("Install Update")
+        self.btn_banner_install.setObjectName("PrimaryBtn")
+        self.btn_banner_install.setStyleSheet("padding: 5px 12px; font-size: 12px; min-height: 16px;")
+        self.btn_banner_install.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_banner_install.clicked.connect(self._open_about_dialog)
+        ub_row.addWidget(self.btn_banner_install)
+
+        btn_banner_dismiss = QPushButton("Later")
+        btn_banner_dismiss.setObjectName("SecondaryBtn")
+        btn_banner_dismiss.setStyleSheet("padding: 4px 10px; font-size: 12px;")
+        btn_banner_dismiss.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_banner_dismiss.clicked.connect(lambda: self.update_banner.setVisible(False))
+        ub_row.addWidget(btn_banner_dismiss)
+
+        self.update_banner.setVisible(False)
+        root.addWidget(self.update_banner)
 
         # 2. Drag & Drop Zone
         self.drop_zone = FileDropZone()
@@ -281,6 +684,102 @@ class MainWindow(QMainWindow):
         if initial_files:
             self.drop_zone.add_files(initial_files)
 
+        # Schedule post-startup hooks: "What's New" on fresh version + silent auto-update check
+        QTimer.singleShot(450, self._run_startup_hooks)
+
+    # -----------------------------------------------------
+    # Startup Hooks (What's New + Background Update Check)
+    # -----------------------------------------------------
+    def _run_startup_hooks(self):
+        if os.environ.get("CI") or os.environ.get("GITHUB_ACTIONS"):
+            return
+        settings = load_settings()
+        last_seen = str(settings.get("last_seen_version") or "").strip()
+        if last_seen != APP_VERSION:
+            settings["last_seen_version"] = APP_VERSION
+            save_settings(settings)
+            WhatsNewDialog(APP_VERSION, self).exec()
+
+        if bool(settings.get("auto_check_updates", True)):
+            self._start_background_update_check()
+
+    def _start_background_update_check(self):
+        if self._bg_update_thread and self._bg_update_thread.isRunning():
+            return
+        self._bg_update_thread = UpdateCheckThread(self)
+        self._bg_update_thread.checked.connect(self._on_bg_update_checked)
+        self._bg_update_thread.start()
+
+    def _on_bg_update_checked(self, info: ReleaseInfo | None, err: str):
+        if err or info is None:
+            return
+        self._latest_release = info
+        if is_newer_version(info.version, APP_VERSION):
+            self.lbl_update_banner.setText(
+                f"AnyFile Desk v{info.version} is available! Click Install Update for a silent 1-click upgrade."
+            )
+            self.update_banner.setVisible(True)
+
+    def _open_about_dialog(self):
+        AboutDialog(self, latest_release=self._latest_release).exec()
+
+    # -----------------------------------------------------
+    # Dynamic Size Units & Smart Presets Helper
+    # -----------------------------------------------------
+    @staticmethod
+    def _clear_layout_widgets(layout: QHBoxLayout):
+        while layout.count():
+            item = layout.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+
+    def _refresh_size_controls_for_files(self, files: list[Path]):
+        max_bytes: int | None = None
+        if files:
+            sizes = [p.stat().st_size for p in files if p.exists()]
+            if sizes:
+                max_bytes = max(sizes)
+
+        allowed_units = allowed_size_units_for_bytes(max_bytes)
+
+        targets = [
+            ("video", self.vid_target_val, self.vid_target_unit, self.vid_presets_layout),
+            ("audio", self.aud_target_val, self.aud_target_unit, None),
+            ("image", self.img_target_val, self.img_target_unit, self.img_presets_layout),
+            ("pdf", self.pdf_target_val, self.pdf_target_unit, self.pdf_presets_layout),
+        ]
+
+        for cat, spin, unit_combo, presets_lay in targets:
+            prev_unit = unit_combo.currentData()
+            unit_combo.blockSignals(True)
+            unit_combo.clear()
+            for u in allowed_units:
+                unit_combo.addItem(u, u)
+
+            presets, (default_val, default_unit) = smart_size_presets_for_bytes(max_bytes, cat)
+
+            # Pick default unit if current unit is no longer allowed or files were just loaded
+            chosen_unit = default_unit if (max_bytes is not None or prev_unit not in allowed_units) else prev_unit
+            idx = unit_combo.findData(chosen_unit)
+            unit_combo.setCurrentIndex(idx if idx >= 0 else 0)
+            unit_combo.blockSignals(False)
+
+            if max_bytes is not None:
+                spin.setValue(default_val)
+
+            if presets_lay is not None:
+                self._clear_layout_widgets(presets_lay)
+                for sz, unit in presets:
+                    label_val = f"{int(sz)}" if float(sz).is_integer() else f"{sz:g}"
+                    b = QPushButton(f"{label_val} {unit}")
+                    b.setObjectName("PresetBtn")
+                    b.setCursor(Qt.CursorShape.PointingHandCursor)
+                    b.clicked.connect(
+                        lambda _=False, sp=spin, uc=unit_combo, v=float(sz), un=unit: self._set_target_size(sp, uc, v, un)
+                    )
+                    presets_lay.addWidget(b)
+
     # -----------------------------------------------------
     # Category Option Panels
     # -----------------------------------------------------
@@ -295,7 +794,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(hdr)
 
         self.vid_mode = QComboBox()
-        self.vid_mode.addItem("Compress to Target File Size (MB) — 2-Pass", "compress_size")
+        self.vid_mode.addItem("Compress to Target File Size — 2-Pass", "compress_size")
         self.vid_mode.addItem("Compress by Resolution (1080p - 144p)", "compress_res")
         self.vid_mode.addItem("Convert Video Format (MP4, MKV, MOV, WebM, AVI, GIF)", "convert")
         self.vid_mode.addItem("Extract Audio Track (MP3, M4A, WAV, FLAC, OGG)", "extract_audio")
@@ -323,17 +822,16 @@ class MainWindow(QMainWindow):
         self.vid_target_unit = QComboBox()
         for u in ("KB", "MB", "GB"):
             self.vid_target_unit.addItem(u, u)
-        self.vid_target_unit.setCurrentIndex(1)  # MB default
+        self.vid_target_unit.setCurrentIndex(1)
         self.vid_target_unit.setMinimumWidth(75)
         row0.addWidget(self.vid_target_unit)
 
-        for sz, unit in ((5, "MB"), (10, "MB"), (25, "MB"), (100, "MB")):
-            b = QPushButton(f"{sz} {unit}")
-            b.setObjectName("PresetBtn")
-            b.clicked.connect(lambda _=False, v=float(sz), un=unit: self._set_target_size(self.vid_target_val, self.vid_target_unit, v, un))
-            row0.addWidget(b)
+        self.vid_presets_layout = QHBoxLayout()
+        self.vid_presets_layout.setSpacing(6)
+        row0.addLayout(self.vid_presets_layout)
         row0.addStretch(1)
         p0_l.addLayout(row0)
+
         hint0 = QLabel("Uses 2-pass H.264 encoding (~90% of cap) so target limits land accurately with maximum sharpness.")
         hint0.setObjectName("HintLabel")
         hint0.setWordWrap(True)
@@ -346,7 +844,7 @@ class MainWindow(QMainWindow):
         p1_l = QVBoxLayout(p1)
         p1_l.setContentsMargins(0, 4, 0, 0)
         row1 = QHBoxLayout()
-        
+
         lbl_res_wrap = QHBoxLayout()
         lbl_res_wrap.addWidget(QLabel("Target Resolution:"))
         btn_res_i = QPushButton("i")
@@ -393,7 +891,7 @@ class MainWindow(QMainWindow):
         row1_qual = QHBoxLayout()
         row1_qual.addWidget(QLabel("Quality:"))
         row1_qual.addWidget(self.vid_qual, 1)
-        
+
         p1_l.addLayout(row1)
         p1_l.addLayout(row1_qual)
         p1_l.addStretch(1)
@@ -512,7 +1010,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(hdr)
 
         self.img_mode = QComboBox()
-        self.img_mode.addItem("Compress to Exact Target Size (KB)", "compress_size")
+        self.img_mode.addItem("Compress to Exact Target Size", "compress_size")
         self.img_mode.addItem("Compress by Quality & Resize", "compress_quality")
         self.img_mode.addItem("Convert Image Format (JPG, PNG, WebP, BMP, TIFF, ICO)", "convert")
         self.img_mode.addItem("Merge All Queued Image(s) into Single PDF", "merge_to_pdf")
@@ -520,7 +1018,7 @@ class MainWindow(QMainWindow):
 
         self.img_sub = QStackedWidget()
 
-        # Sub 0: Target KB
+        # Sub 0: Target Size
         p0 = QWidget()
         p0_l = QVBoxLayout(p0)
         p0_l.setContentsMargins(0, 4, 0, 0)
@@ -536,15 +1034,13 @@ class MainWindow(QMainWindow):
         self.img_target_unit = QComboBox()
         for u in ("KB", "MB", "GB"):
             self.img_target_unit.addItem(u, u)
-        self.img_target_unit.setCurrentIndex(0)  # KB default
+        self.img_target_unit.setCurrentIndex(0)
         self.img_target_unit.setMinimumWidth(75)
         row0.addWidget(self.img_target_unit)
 
-        for sz, unit in ((100, "KB"), (200, "KB"), (500, "KB"), (1, "MB")):
-            b = QPushButton(f"{sz} {unit}")
-            b.setObjectName("PresetBtn")
-            b.clicked.connect(lambda _=False, v=float(sz), un=unit: self._set_target_size(self.img_target_val, self.img_target_unit, v, un))
-            row0.addWidget(b)
+        self.img_presets_layout = QHBoxLayout()
+        self.img_presets_layout.setSpacing(6)
+        row0.addLayout(self.img_presets_layout)
         row0.addStretch(1)
         p0_l.addLayout(row0)
 
@@ -634,7 +1130,7 @@ class MainWindow(QMainWindow):
         self.pdf_mode = QComboBox()
         self.pdf_mode.addItem("Compress PDF Size (pypdf + qpdf)", "compress")
         self.pdf_mode.addItem("Convert PDF Pages -> Images (PNG / JPG / WebP)", "to_images")
-        self.pdf_mode.addItem("Convert PDF -> Editable Word (.docx)", "to_docx")
+        self.pdf_mode.addItem("Convert PDF -> Word (.docx)", "to_docx")
         self.pdf_mode.addItem("Merge Multiple Queued PDFs into One", "merge")
         lay.addWidget(self.pdf_mode)
 
@@ -651,7 +1147,7 @@ class MainWindow(QMainWindow):
         self.pdf_preset.addItem("eBook (Medium compression, great for sharing)", "ebook")
         self.pdf_preset.addItem("Screen (Maximum compression, smallest file)", "screen")
         self.pdf_preset.addItem("Lossless Optimize (Structure & streams only)", "lossless")
-        self.pdf_preset.addItem("Target File Size (MB)", "target_size")
+        self.pdf_preset.addItem("Target File Size", "target_size")
         row0.addWidget(self.pdf_preset, 1)
         p0_l.addLayout(row0)
 
@@ -659,12 +1155,23 @@ class MainWindow(QMainWindow):
         tr = QHBoxLayout(self.pdf_target_row)
         tr.setContentsMargins(0, 4, 0, 0)
         tr.addWidget(QLabel("Target PDF Size:"))
-        self.pdf_target_mb = QDoubleSpinBox()
-        self.pdf_target_mb.setRange(0.2, 500.0)
-        self.pdf_target_mb.setValue(2.0)
-        self.pdf_target_mb.setDecimals(1)
-        self.pdf_target_mb.setSuffix(" MB")
-        tr.addWidget(self.pdf_target_mb)
+        self.pdf_target_val = QDoubleSpinBox()
+        self.pdf_target_val.setRange(1.0, 100000.0)
+        self.pdf_target_val.setValue(2.0)
+        self.pdf_target_val.setDecimals(1)
+        self.pdf_target_val.setMinimumWidth(100)
+        tr.addWidget(self.pdf_target_val)
+
+        self.pdf_target_unit = QComboBox()
+        for u in ("KB", "MB", "GB"):
+            self.pdf_target_unit.addItem(u, u)
+        self.pdf_target_unit.setCurrentIndex(1)
+        self.pdf_target_unit.setMinimumWidth(75)
+        tr.addWidget(self.pdf_target_unit)
+
+        self.pdf_presets_layout = QHBoxLayout()
+        self.pdf_presets_layout.setSpacing(6)
+        tr.addLayout(self.pdf_presets_layout)
         tr.addStretch(1)
         self.pdf_target_row.setVisible(False)
         p0_l.addWidget(self.pdf_target_row)
@@ -700,7 +1207,10 @@ class MainWindow(QMainWindow):
         p2 = QWidget()
         p2_l = QVBoxLayout(p2)
         p2_l.setContentsMargins(0, 4, 0, 0)
-        h2 = QLabel("Automatically uses Microsoft Word (if installed) for full layout fidelity, then LibreOffice, then built-in offline pypdf + PDFium + python-docx.")
+        h2 = QLabel(
+            "Automatically unlocks restricted PDFs with qpdf, uses Word/LibreOffice for clean text PDFs, "
+            "and falls back to sharp 200 DPI page preservation whenever embedded subset fonts, tables, or barcodes cannot reflow cleanly."
+        )
         h2.setObjectName("HintLabel")
         h2.setWordWrap(True)
         p2_l.addWidget(h2)
@@ -720,6 +1230,9 @@ class MainWindow(QMainWindow):
 
         self.pdf_mode.currentIndexChanged.connect(self.pdf_sub.setCurrentIndex)
         lay.addWidget(self.pdf_sub, 1)
+
+        # Populate default presets now that all target-size panels are constructed
+        self._refresh_size_controls_for_files([])
         return w
 
     def _build_doc_panel(self) -> QWidget:
@@ -744,8 +1257,8 @@ class MainWindow(QMainWindow):
         lay.addLayout(row)
 
         hint = QLabel(
-            "Supports DOCX, Markdown (.md), HTML, RTF, and TXT.\n"
-            "DOCX -> PDF uses Microsoft Word silently when available, falling back cleanly to LibreOffice or built-in Mammoth + Edge headless PDF."
+            "Supports PDF, DOCX, Markdown (.md), HTML, RTF, and TXT.\n"
+            "PDF -> DOCX uses the unified qpdf + Word/LibreOffice + High-DPI PDFium pipeline so tables, barcodes, and special characters convert cleanly."
         )
         hint.setObjectName("HintLabel")
         hint.setWordWrap(True)
@@ -771,6 +1284,8 @@ class MainWindow(QMainWindow):
         self.btn_start.setEnabled(len(files) > 0)
         self.btn_open_folder.setVisible(False)
         self.progress_bar.setValue(0)
+        self._refresh_size_controls_for_files(files)
+
         if not files:
             self.lbl_status.setStyleSheet("color: #94A3B8;")
             self.lbl_status.setText("Ready. Drop any file above to begin.")
@@ -826,7 +1341,6 @@ class MainWindow(QMainWindow):
             "background-color: #171A27; border: 1px solid #252A40; border-radius: 8px; padding: 10px; color: #CBD5E1;"
         )
 
-        # Compute estimate using queued file ffprobe or fallback
         files = self.drop_zone.files
         duration_sec = 0.0
         source_desc = ""
@@ -844,11 +1358,9 @@ class MainWindow(QMainWindow):
         if selected_fps_val <= 0:
             selected_fps_val = 30
 
-        # Standard baseline bitrates per 1 minute for 1080p (~5 Mbps -> ~38 MB/min), 720p (~2.5 Mbps -> ~19 MB/min), 480p (~1.2 Mbps -> ~9 MB/min)
         res_map_bps = {1080: 5_000_000, 720: 2_500_000, 480: 1_200_000, 360: 800_000, 240: 500_000, 144: 250_000}
         base_bps = res_map_bps.get(selected_res, 2_500_000)
-        
-        # Scale proportionally for FPS (relative to 30 fps standard)
+
         fps_scale = selected_fps_val / 30.0
         effective_bps = base_bps * fps_scale
 
@@ -929,10 +1441,15 @@ class MainWindow(QMainWindow):
                 "max_dim": self.img_max_dim.currentData() if mode == "compress_quality" else self.img_conv_dim.currentData(),
             }
         if cat == "pdf":
+            val = self.pdf_target_val.value()
+            unit = self.pdf_target_unit.currentData() or "MB"
+            target_mb = val / 1024.0 if unit == "KB" else (val * 1024.0 if unit == "GB" else val)
             return {
                 "mode": self.pdf_mode.currentData(),
                 "preset": self.pdf_preset.currentData(),
-                "target_mb": self.pdf_target_mb.value(),
+                "target_size_val": val,
+                "target_size_unit": unit,
+                "target_mb": target_mb,
                 "image_format": self.pdf_img_fmt.currentData(),
                 "dpi": self.pdf_dpi.currentData(),
             }

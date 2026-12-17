@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import os
+import platform
+import re
 import shutil
 import sys
 from pathlib import Path
 
 from src.config import get_app_root
+from src.utils.subprocess_helper import run_silent
 
 
 def _candidate_bin_dirs() -> list[Path]:
@@ -83,12 +86,86 @@ def is_ms_word_available() -> bool:
         return False
 
 
+def detect_ffmpeg_version() -> str:
+    ffmpeg = find_ffmpeg()
+    if not ffmpeg:
+        return "Not detected"
+    try:
+        rc, out, err = run_silent([ffmpeg, "-version"], timeout=5)
+        text = out or err
+        if rc == 0 and text:
+            first_line = text.splitlines()[0].strip()
+            m = re.search(r"ffmpeg version\s+([^\s]+)", first_line, re.IGNORECASE)
+            if m:
+                ver = m.group(1)
+                ver = re.sub(r"-essentials_build.*$", "", ver, flags=re.IGNORECASE)
+                ver = re.sub(r"-full_build.*$", "", ver, flags=re.IGNORECASE)
+                return ver
+            return first_line[:36]
+    except Exception:
+        pass
+    return "Bundled"
+
+
+def detect_qpdf_version() -> str:
+    qpdf = find_qpdf()
+    if not qpdf:
+        return "Not detected"
+    try:
+        rc, out, err = run_silent([qpdf, "--version"], timeout=5)
+        text = out or err
+        if rc == 0 and text:
+            first_line = text.splitlines()[0].strip()
+            m = re.search(r"version\s+([0-9][^\s]*)", first_line, re.IGNORECASE)
+            if m:
+                return m.group(1)
+            return first_line[:36]
+    except Exception:
+        pass
+    return "Bundled"
+
+
+def get_detailed_engine_versions() -> list[tuple[str, str]]:
+    """Return compact (label, version) pairs for the Vela-style About dialog."""
+    rows: list[tuple[str, str]] = [
+        ("Python", platform.python_version()),
+    ]
+    try:
+        import PySide6
+        from PySide6.QtCore import qVersion
+        rows.append(("PySide6 / Qt", f"{PySide6.__version__} (Qt {qVersion()})"))
+    except Exception:
+        rows.append(("PySide6 / Qt", "Installed"))
+
+    rows.append(("FFmpeg", detect_ffmpeg_version()))
+    rows.append(("qpdf", detect_qpdf_version()))
+
+    try:
+        import pypdf
+        rows.append(("pypdf", pypdf.__version__))
+    except Exception:
+        rows.append(("pypdf", "Not detected"))
+
+    try:
+        import PIL
+        rows.append(("Pillow", PIL.__version__))
+    except Exception:
+        rows.append(("Pillow", "Not detected"))
+
+    return rows
+
+
 def get_engine_status() -> list[tuple[str, bool, str]]:
     """Return human-readable readiness status for the Engine Inspector dialog."""
     status: list[tuple[str, bool, str]] = []
 
     ffmpeg = find_ffmpeg()
-    status.append(("FFmpeg (Video & Audio)", bool(ffmpeg), ffmpeg or "Not found (run fetch_engines.ps1 or reinstall)"))
+    ff_ver = detect_ffmpeg_version() if ffmpeg else ""
+    status.append((
+        "FFmpeg (Video & Audio)",
+        bool(ffmpeg),
+        f"v{ff_ver} — {ffmpeg}" if ffmpeg else "Not found (run fetch_engines.ps1 or reinstall)",
+    ))
 
     ffprobe = find_ffprobe()
     status.append(("FFprobe (Media Analysis)", bool(ffprobe), ffprobe or "Not found"))
@@ -106,7 +183,12 @@ def get_engine_status() -> list[tuple[str, bool, str]]:
         status.append(("pypdf (PDF Core)", False, "Missing Python package"))
 
     qpdf = find_qpdf()
-    status.append(("qpdf (PDF Optimizer)", bool(qpdf), qpdf or "Optional — fallback to pypdf only"))
+    qpdf_ver = detect_qpdf_version() if qpdf else ""
+    status.append((
+        "qpdf (PDF Optimizer & Decryptor)",
+        bool(qpdf),
+        f"v{qpdf_ver} — {qpdf}" if qpdf else "Optional — fallback to pypdf only",
+    ))
 
     try:
         import pypdfium2
