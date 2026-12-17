@@ -105,7 +105,7 @@ class TestAnyFileDeskEngines(unittest.TestCase):
 
         html = build_whats_new_html("1.2.0")
         self.assertIn("AnyFile Desk v1.2.0", html)
-        self.assertIn("pdf2docx", html)
+        self.assertIn("AnyFile Desk v1.2.0", html)
 
     def test_ffmpeg_probe_and_hdr_and_audio_stream_args(self):
         hdr_stderr = (
@@ -397,11 +397,10 @@ class TestAnyFileDeskEngines(unittest.TestCase):
         )
         md = out_md.read_text(encoding="utf-8")
         self.assertIn("### 🐛 Bug Fixes", md)
-        self.assertIn("### ✨ New Features", md)
         self.assertIn("### ⚡ Size & Performance", md)
-        self.assertIn("pdf2docx + PyMuPDF", md)
-        self.assertIn("HDR", md)
-        self.assertIn("LibreOffice", md)
+        self.assertIn("HTTP 403", md)
+        self.assertIn("opencv_videoio_ffmpeg", md)
+        self.assertIn("AnyFileDesk-Installer-v1.2.0-x64.exe", md)
 
 
 
@@ -452,6 +451,36 @@ class TestAnyFileDeskEngines(unittest.TestCase):
         self.assertFalse(t.is_alive(), "DEADLOCK detected in merge_pdfs with PyMuPDF active!")
         self.assertEqual(len(result_box), 1)
         self.assertTrue(result_box[0].success, result_box[0].message)
+
+
+
+    def test_updater_redirect_bypasses_github_api_rate_limit(self):
+        import urllib.error
+        from src.utils import updater
+
+        # Simulate GitHub /releases/latest returning a 302 redirect to /releases/tag/v1.2.5
+        class _FakeHeaders(dict):
+            def get(self, key, default=None):
+                return super().get(key, default)
+
+        def _fake_open(self, req, timeout=12.0):
+            raise urllib.error.HTTPError(
+                req.full_url,
+                302,
+                "Found",
+                _FakeHeaders({"Location": "https://github.com/NoobNo3/anyfile-desk/releases/tag/v1.2.5"}),
+                None,
+            )
+
+        with patch.object(updater.urllib.request.OpenerDirector, "open", _fake_open), \
+             patch.object(updater, "_probe_remote_file_size", return_value=95_000_000), \
+             patch.object(updater, "_fetch_latest_release_via_api", side_effect=AssertionError("Should NOT hit API!")):
+            info = updater.fetch_latest_release()
+            self.assertEqual(info.tag_name, "v1.2.5")
+            self.assertEqual(info.version, "1.2.5")
+            self.assertEqual(info.installer_name, "AnyFileDesk-Installer-v1.2.5-x64.exe")
+            self.assertEqual(info.installer_size, 95_000_000)
+            self.assertIn("/releases/download/v1.2.5/AnyFileDesk-Installer-v1.2.5-x64.exe", info.installer_url)
 
 
 if __name__ == "__main__":

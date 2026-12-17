@@ -2,48 +2,21 @@ from __future__ import annotations
 
 from src.config import APP_VERSION
 
-# Categorized itemized changelog used by both the in-app What's New dialog and
-# scripts/release_notes.py for GitHub Releases.
 WHATS_NEW_ENTRIES: list[tuple[str, str, str]] = [
     (
         "bug",
-        "Overhauled PDF to Editable Word (.docx) Engine with pdf2docx + PyMuPDF",
-        "Replaced the custom pdfplumber converter with ArtifexSoftware's pdf2docx + pymupdf-lite layout reconstruction engine (licensed under GNU AGPL-3.0). Digital PDFs now preserve real sections, multi-column layouts, bordered and borderless tables, colors, shading, and inline images while remaining fully editable in Microsoft Word.",
-    ),
-    (
-        "bug",
-        "Fixed Video Black Screen & Washed-Out HDR Colors (FFmpeg)",
-        "Enforced -pix_fmt yuv420p on all H.264 exports so 10-bit phone recordings and 4:4:4 captures play everywhere (Windows Media Player, WhatsApp, Discord), added automatic HDR10/HLG to SDR tone-mapping with safe fallback, fixed odd-dimension crashes, and switched 2-pass Pass 1 to the standard null muxer.",
-    ),
-    (
-        "bug",
-        "Fixed Stripped Album Art on Audio Conversions & Improved Speech Compression",
-        "Embedded cover art is now safely preserved when converting MP3, M4A, and FLAC files (with automatic audio-only fallback on unsupported containers), and low-bitrate target-size audio (<64 kbps) automatically switches to mono for clearer voice recordings.",
-    ),
-    (
-        "bug",
-        "Fixed Faded Phone Photos, Frozen Animated GIF/WebP & RTF Garbage Text",
-        "Image exports now preserve Display P3 ICC color profiles and full multi-frame animation for GIF and WebP, fixed Pillow 13 ICO/32-bit PNG edge cases, and replaced the regex RTF parser with a proper RTF parser that strips font/color tables cleanly.",
-    ),
-    (
-        "feature",
-        "PDF Conversion Mode Selector, Split/Extract Pages, Rotate Pages & Password Prompt",
-        "Added a PDF to Word mode dropdown (Auto pdf2docx, Microsoft Word/LibreOffice, or Visual Page Copy for scanned PDFs), new Split/Extract Page Range and Rotate Pages tools, and a clean password prompt for user-password-protected PDFs.",
-    ),
-    (
-        "feature",
-        "iPhone HEIC/HEIF, Native AVIF, Rust OxiPNG & Modern OPUS Audio Support",
-        "Added pillow-heif for iPhone HEIC/HEIF photos, native Pillow AVIF support, Rust-powered pyoxipng for crisp PNG target-size compression, and OPUS output for ultra-compact audio.",
-    ),
-    (
-        "feature",
-        "1-Click Optional LibreOffice Engine & Styled DOCX to PDF Fallback",
-        "Added a 1-click Install Free LibreOffice button inside the Engines dialog (via winget) for full offline Word, Excel, PowerPoint, and ODT to PDF fidelity without bloating the installer, plus a styled python-docx to HTML/Edge fallback and native EPUB to PDF support.",
+        "Fixed In-App Updater HTTP 403 Rate Limit Error",
+        "Switched the built-in update checker from GitHub's 60-request/hour unauthenticated REST API to GitHub's unthrottled /releases/latest web redirect (with automatic API fallback), so clicking Check for updates works reliably on any IP without hitting HTTP 403 rate limits.",
     ),
     (
         "perf",
-        "Compact pymupdf-lite Packaging & Faster WebM Encoding",
-        "Bundled pymupdf-lite instead of full PyMuPDF+ONNX (saving 100+ MB of AI bloat), removed duplicate pypdfium2 and pdfplumber libraries, added multi-threaded VP9 WebM encoding (-row-mt 1 -cpu-used 4), and fixed windowless stdout handling for frozen builds.",
+        "Shrank Windows Installer & Portable Build by ~30 MB",
+        "Stripped OpenCV's redundant 29 MB duplicate FFmpeg DLL (opencv_videoio_ffmpeg*.dll) and unused 21 MB software OpenGL DLL (opengl32sw.dll) in PyInstaller, pinned the leaner OpenCV 4.x headless wheel instead of OpenCV 5.1, and increased the solid LZMA2 dictionary to 128 MB — keeping pdf2docx, PyMuPDF Lite, HEIC, AVIF, and OxiPNG intact.",
+    ),
+    (
+        "bug",
+        "Resolved PyMuPDF Re-Entrant Lock Deadlock During PDF Merging",
+        "Upgraded internal PyMuPDF synchronization to a re-entrant lock and decoupled pre-merge decryption so multi-PDF merges never hang.",
     ),
 ]
 

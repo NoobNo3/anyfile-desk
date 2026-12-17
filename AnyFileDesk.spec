@@ -10,7 +10,6 @@ def _safe_collect(pkg_name):
 
 
 mupdf_datas, mupdf_bins, mupdf_hidden = _safe_collect("pymupdf")
-fitz_datas, fitz_bins, fitz_hidden = _safe_collect("fitz")
 p2d_datas, p2d_bins, p2d_hidden = _safe_collect("pdf2docx")
 heif_datas, heif_bins, heif_hidden = _safe_collect("pillow_heif")
 oxi_datas, oxi_bins, oxi_hidden = _safe_collect("oxipng")
@@ -63,6 +62,8 @@ EXCLUDED_HEAVY_ML = [
     "matplotlib",
     "tkinter",
     "numpy.tests",
+    "numpy.testing",
+    "numpy.f2py",
     "pytest",
     "unittest",
 ]
@@ -70,13 +71,13 @@ EXCLUDED_HEAVY_ML = [
 a = Analysis(
     ["src/main.py"],
     pathex=["."],
-    binaries=mupdf_bins + fitz_bins + p2d_bins + heif_bins + oxi_bins,
+    binaries=mupdf_bins + p2d_bins + heif_bins + oxi_bins,
     datas=[
         ("assets/AnyFileDesk.ico", "assets"),
         ("assets/AnyFileDesk.png", "assets"),
         ("THIRD_PARTY_LICENSES.txt", "."),
         ("LICENSE", "."),
-    ] + mupdf_datas + fitz_datas + p2d_datas + heif_datas + oxi_datas,
+    ] + mupdf_datas + p2d_datas + heif_datas + oxi_datas,
     hiddenimports=[
         "PIL._tkinter_finder",
         "win32com.client",
@@ -98,7 +99,7 @@ a = Analysis(
         "oxipng",
         "src.whats_new",
         "src.utils.updater",
-    ] + mupdf_hidden + fitz_hidden + p2d_hidden + heif_hidden + oxi_hidden,
+    ] + mupdf_hidden + p2d_hidden + heif_hidden + oxi_hidden,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -109,9 +110,13 @@ a = Analysis(
     noarchive=False,
 )
 
-# Prune genuinely unused Qt6 DLLs and translation packs while KEEPING d3dcompiler_47.dll
-# and opengl32sw.dll so older Windows 10 PCs, VMs, and RDP sessions always render safely.
+# Prune heavy redundant DLLs:
+# - opencv_videoio_ffmpeg*.dll (~29 MB duplicate FFmpeg inside OpenCV; pdf2docx never uses video I/O)
+# - opengl32sw.dll (~21 MB software OpenGL; pure QWidgets app uses standard Windows raster/GDI)
+# - unused Qt6 modules & onnxruntime
 _DROP_BIN_SUBSTRINGS = (
+    "opencv_videoio_ffmpeg",
+    "opengl32sw.dll",
     "qt6qml",
     "qt6quick",
     "qt6pdf",
@@ -145,7 +150,7 @@ def _keep_binary(entry):
 
 def _keep_data(entry):
     name = entry[0].replace("\\", "/").lower()
-    if "/translations/" in name or "/qml/" in name:
+    if any(tok in name for tok in ("/translations/", "/qml/", "/haarcascades/", "/lbpcascades/", "opencv_videoio_ffmpeg")):
         return False
     return True
 

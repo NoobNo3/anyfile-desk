@@ -1,16 +1,21 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from src.config import APP_LATEST_RELEASE_API, APP_RELEASES_URL, APP_VERSION
+from src.config import APP_LATEST_RELEASE_API, APP_RELEASES_URL, APP_REPO_SLUG, APP_VERSION
+
+_TAG_FROM_URL_RE = re.compile(r"/releases/tag/([^/?#]+)")
+_CONTENT_RANGE_TOTAL_RE = re.compile(r"/(\d+)$")
 
 
 @dataclass
@@ -25,6 +30,11 @@ class ReleaseInfo:
     portable_name: str
     portable_url: str
     portable_size: int
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 def parse_version_tuple(version_str: str) -> tuple[int, ...]:
@@ -67,14 +77,100 @@ def select_release_assets(assets: list[dict]) -> tuple[dict | None, dict | None]
     return (installer or setup_fallback), portable
 
 
-def fetch_latest_release(timeout: float = 12.0) -> ReleaseInfo:
+def _probe_remote_file_size(url: str, timeout: float = 8.0) -> int:
+    """Lightly probe an asset's byte size using a 1-byte Range GET (never downloads the file)."""
+    try:
+        req = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": f"AnyFileDesk/{APP_VERSION}",
+                "Range": "bytes=0-0",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            cr = resp.headers.get("Content-Range") or ""
+            m = _CONTENT_RANGE_TOTAL_RE.search(cr.strip())
+            if m:
+                return int(m.group(1))
+            cl = resp.headers.get("Content-Length") or ""
+            if cl.isdigit():
+                return int(cl)
+    except Exception:
+        pass
+    return 0
+
+
+def _fetch_latest_release_via_redirect(timeout: float = 12.0) -> ReleaseInfo | None:
+    """Resolve the latest release tag via GitHub's web /releases/latest redirect (ZERO API rate limit!)."""
+    latest_web_url = f"{APP_RELEASES_URL}/latest"
+    opener = urllib.request.build_opener(_NoRedirectHandler())
     req = urllib.request.Request(
-        APP_LATEST_RELEASE_API,
-        headers={
-            "Accept": "application/vnd.github+json",
-            "User-Agent": f"AnyFileDesk/{APP_VERSION}",
-        },
+        latest_web_url,
+        method="HEAD",
+        headers={"User-Agent": f"AnyFileDesk/{APP_VERSION}"},
     )
+
+    location = ""
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            location = str(resp.headers.get("Location") or resp.geturl() or "")
+    except urllib.error.HTTPError as exc:
+        if exc.code in (301, 302, 303, 307, 308):
+            location = str(exc.headers.get("Location") or "")
+        else:
+            return None
+    except Exception:
+        return None
+
+    m = _TAG_FROM_URL_RE.search(location)
+    if not m:
+        return None
+
+    tag = m.group(1).strip()
+    ver = tag.lstrip("vV")
+    if not ver or not ver[0].isdigit():
+        return None
+
+    html_url = f"{APP_RELEASES_URL}/tag/{tag}"
+    inst_name = f"AnyFileDesk-Installer-{tag}-x64.exe"
+    inst_url = f"https://github.com/{APP_REPO_SLUG}/releases/download/{tag}/{inst_name}"
+    port_name = f"AnyFileDesk-Portable-{tag}-x64.zip"
+    port_url = f"https://github.com/{APP_REPO_SLUG}/releases/download/{tag}/{port_name}"
+
+    inst_size = _probe_remote_file_size(inst_url, timeout=6.0)
+    port_size = 0
+    if inst_size <= 0:
+        # Check legacy Setup naming fallback just in case
+        legacy_name = f"AnyFileDesk-Setup-{tag}-x64.exe"
+        legacy_url = f"https://github.com/{APP_REPO_SLUG}/releases/download/{tag}/{legacy_name}"
+        legacy_size = _probe_remote_file_size(legacy_url, timeout=6.0)
+        if legacy_size > 0:
+            inst_name, inst_url, inst_size = legacy_name, legacy_url, legacy_size
+
+    return ReleaseInfo(
+        tag_name=tag,
+        version=ver,
+        html_url=html_url,
+        notes="",
+        installer_name=inst_name,
+        installer_url=inst_url,
+        installer_size=inst_size,
+        portable_name=port_name,
+        portable_url=port_url,
+        portable_size=port_size,
+    )
+
+
+def _fetch_latest_release_via_api(timeout: float = 12.0) -> ReleaseInfo:
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": f"AnyFileDesk/{APP_VERSION}",
+    }
+    token = (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    req = urllib.request.Request(APP_LATEST_RELEASE_API, headers=headers)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         data = json.loads(resp.read().decode("utf-8", errors="replace"))
 
@@ -96,6 +192,17 @@ def fetch_latest_release(timeout: float = 12.0) -> ReleaseInfo:
         portable_url=str(portable.get("browser_download_url", "")) if portable else "",
         portable_size=int(portable.get("size", 0) or 0) if portable else 0,
     )
+
+
+def fetch_latest_release(timeout: float = 12.0) -> ReleaseInfo:
+    """Fetch latest release info without hitting GitHub's 60/hr unauthenticated API rate limit."""
+    # Route 1: Web /releases/latest redirect (zero API quota, immune to HTTP 403 rate limits!)
+    via_redirect = _fetch_latest_release_via_redirect(timeout=timeout)
+    if via_redirect is not None:
+        return via_redirect
+
+    # Route 2: Fallback to GitHub REST API if redirect didn't resolve
+    return _fetch_latest_release_via_api(timeout=timeout)
 
 
 def download_release_file(

@@ -2,7 +2,7 @@
 ; Builds a compact, solid-compressed offline Windows installer
 
 #define MyAppName "AnyFile Desk"
-#define MyAppVersion "1.1.3"
+#define MyAppVersion "1.2.0"
 #define MyAppPublisher "AnyFile Desk Contributors"
 #define MyAppURL "https://github.com/NoobNo3/anyfile-desk"
 #define MyAppExeName "AnyFileDesk.exe"
@@ -33,6 +33,8 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2/ultra64
 SolidCompression=yes
 LZMAUseSeparateProcess=yes
+LZMADictionarySize=131072
+LZMANumFastBytes=273
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -67,4 +69,3 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
-
