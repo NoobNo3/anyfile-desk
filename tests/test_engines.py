@@ -224,8 +224,8 @@ class TestAnyFileDeskEngines(unittest.TestCase):
         res_rot = process_pdf(pdf3, self.tmp, {"mode": "rotate", "rotate_angle": 90, "page_range": "1"})
         self.assertTrue(res_rot.success, res_rot.message)
         rot_reader = PdfReader(str(res_rot.primary_output))
-        self.assertEqual(int(rot_reader.pages[0].get("/Rotate", 0)) % 360, 90)
-        self.assertEqual(int(rot_reader.pages[1].get("/Rotate", 0)) % 360, 0)
+        self.assertEqual(int(rot_reader.pages[0].get("/Rotate") or 0) % 360, 90)
+        self.assertEqual(int(rot_reader.pages[1].get("/Rotate") or 0) % 360, 0)
 
         # Render to images
         res_imgs = process_pdf(pdf3, self.tmp, {"mode": "to_images", "image_format": "png", "dpi": 100})
@@ -402,6 +402,56 @@ class TestAnyFileDeskEngines(unittest.TestCase):
         self.assertIn("pdf2docx + PyMuPDF", md)
         self.assertIn("HDR", md)
         self.assertIn("LibreOffice", md)
+
+
+
+    def test_merge_pdfs_no_deadlock_when_pymupdf_active(self):
+        """Regression test: merge_pdfs + _prepare_unlocked_pdf must NEVER deadlock with PyMuPDF active."""
+        import threading
+        from pypdf import PdfWriter
+        from src.engines import pdf_engine
+
+        p1 = self.tmp / "a.pdf"
+        p2 = self.tmp / "b.pdf"
+        for p in (p1, p2):
+            w = PdfWriter()
+            w.add_blank_page(width=300, height=300)
+            with open(p, "wb") as fh:
+                w.write(fh)
+
+        class _FakeDoc:
+            def __init__(self, path=None):
+                self.path = path
+                self.needs_pass = False
+                self.pages = 1 if path else 0
+
+            def insert_pdf(self, other):
+                self.pages += other.pages
+
+            def save(self, out_path, **kwargs):
+                w = PdfWriter()
+                for _ in range(max(1, self.pages)):
+                    w.add_blank_page(width=300, height=300)
+                with open(out_path, "wb") as fh:
+                    w.write(fh)
+
+            def close(self):
+                pass
+
+        fake_mupdf = types.SimpleNamespace(open=lambda path=None: _FakeDoc(path))
+        result_box = []
+
+        def _worker():
+            with patch.object(pdf_engine, "_import_pymupdf", return_value=fake_mupdf), \
+                 patch.object(pdf_engine, "find_qpdf", return_value=None):
+                result_box.append(merge_pdfs([p1, p2], self.tmp))
+
+        t = threading.Thread(target=_worker, daemon=True)
+        t.start()
+        t.join(timeout=5.0)
+        self.assertFalse(t.is_alive(), "DEADLOCK detected in merge_pdfs with PyMuPDF active!")
+        self.assertEqual(len(result_box), 1)
+        self.assertTrue(result_box[0].success, result_box[0].message)
 
 
 if __name__ == "__main__":

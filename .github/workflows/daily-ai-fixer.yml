@@ -22,6 +22,7 @@ concurrency:
 jobs:
   triage-and-fix:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # On 'labeled' events, only run when the owner adds the 'auto-fix' label
     if: >-
       github.event_name != 'issues' ||

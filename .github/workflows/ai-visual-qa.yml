@@ -22,11 +22,12 @@ permissions:
 
 concurrency:
   group: ai-visual-qa-bot
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   visual-qa-and-heal:
     runs-on: windows-latest
+    timeout-minutes: 20
     # Avoid infinite loop when the bot's own fix PR is merged
     if: "!startsWith(github.event.head_commit.message || '', 'Auto-QA Fix:')"
     steps:

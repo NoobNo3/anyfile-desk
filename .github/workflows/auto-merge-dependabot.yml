@@ -23,6 +23,7 @@ jobs:
         github.event.workflow_run.conclusion == 'success'
       )
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Merge verified Dependabot PR(s)
         shell: pwsh

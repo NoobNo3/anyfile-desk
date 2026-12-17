@@ -17,7 +17,7 @@ from src.utils.binaries import find_libreoffice, find_qpdf, is_ms_word_available
 from src.utils.subprocess_helper import run_silent
 
 # PyMuPDF is NOT thread-safe across concurrent threads; serialize all fitz/pdf2docx access.
-_MUPDF_LOCK = threading.Lock()
+_MUPDF_LOCK = threading.RLock()
 _CID_ARTIFACT_RE = re.compile(r"\(cid:\d+\)")
 
 PASSWORD_REQUIRED_PREFIX = "PASSWORD_REQUIRED:"
@@ -114,6 +114,7 @@ def _prepare_unlocked_pdf(
     cancel_event: threading.Event | None = None,
 ) -> Path:
     """Return a decrypted working PDF path, or raise ValueError(PASSWORD_REQUIRED:...) if locked."""
+    tmp_dir.mkdir(parents=True, exist_ok=True)
     dec_pdf = tmp_dir / "decrypted.pdf"
     ok, needs_pw = _qpdf_decrypt_copy(input_path, dec_pdf, password=password, cancel_event=cancel_event)
     if ok:
@@ -982,17 +983,25 @@ def merge_pdfs(
         mupdf = _import_pymupdf()
         with tempfile.TemporaryDirectory(prefix="afd_merge_") as tmp:
             tmp_dir = Path(tmp)
+            unlocked_paths: list[tuple[Path, Path]] = []
+            for idx, path in enumerate(pdf_paths):
+                if cancel_event and cancel_event.is_set():
+                    raise CancelledError()
+                sub_dir = tmp_dir / f"p{idx}"
+                sub_dir.mkdir(parents=True, exist_ok=True)
+                work = _prepare_unlocked_pdf(path, sub_dir, cancel_event=cancel_event)
+                unlocked_paths.append((path, work))
+
             if mupdf is not None:
                 with _MUPDF_LOCK:
                     dst = mupdf.open()
                     try:
-                        for idx, path in enumerate(pdf_paths):
+                        for idx, (orig_path, work) in enumerate(unlocked_paths):
                             if cancel_event and cancel_event.is_set():
                                 raise CancelledError()
                             if progress_cb:
-                                pct = int(((idx + 1) / max(1, len(pdf_paths))) * 90)
-                                progress_cb(pct, f"Merging {path.name}...")
-                            work = _prepare_unlocked_pdf(path, tmp_dir / f"p{idx}", cancel_event=cancel_event)
+                                pct = int(((idx + 1) / max(1, len(unlocked_paths))) * 90)
+                                progress_cb(pct, f"Merging {orig_path.name}...")
                             src = mupdf.open(str(work))
                             try:
                                 dst.insert_pdf(src)
@@ -1003,13 +1012,12 @@ def merge_pdfs(
                         dst.close()
             else:
                 writer = PdfWriter()
-                for idx, path in enumerate(pdf_paths):
+                for idx, (orig_path, work) in enumerate(unlocked_paths):
                     if cancel_event and cancel_event.is_set():
                         raise CancelledError()
                     if progress_cb:
-                        pct = int(((idx + 1) / max(1, len(pdf_paths))) * 90)
-                        progress_cb(pct, f"Merging {path.name}...")
-                    work = _prepare_unlocked_pdf(path, tmp_dir / f"p{idx}", cancel_event=cancel_event)
+                        pct = int(((idx + 1) / max(1, len(unlocked_paths))) * 90)
+                        progress_cb(pct, f"Merging {orig_path.name}...")
                     reader = PdfReader(str(work))
                     if reader.is_encrypted:
                         try:
