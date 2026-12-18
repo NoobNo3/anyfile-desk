@@ -1,0 +1,22 @@
+name: "🌐 Translation"
+description: Fix an existing translation or request a new language
+labels: ["translation"]
+body:
+  - type: input
+    id: language
+    attributes:
+      label: Language
+      placeholder: Hindi, Spanish, German, Japanese...
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What should change?
+      description: Where in the app did you see it, what does it say now, and what should it say?
+      placeholder: |
+        Where: PDF tab -> Compression Level
+        Currently: "..."
+        Should be: "..."
+    validations:
+      required: true

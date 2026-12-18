@@ -31,7 +31,7 @@ if (-not $pyCmd) {
     Refresh-Path
     $pyCmd = Find-Python
     if (-not $pyCmd) {
-        throw "Python was installed, but please close and re-run RUN_APP.bat so Windows updates PATH."
+        throw "Python was installed, but please close and re-run scripts\run_dev.ps1 so Windows updates PATH."
     }
 }
 

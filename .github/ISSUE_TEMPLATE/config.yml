@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: "🛡️ Report a security vulnerability"
+    url: https://github.com/NoobNo3/anyfile-desk/security/advisories/new
+    about: Please report security issues privately, not in a public issue.
+  - name: "📦 Download latest release & changelog"
+    url: https://github.com/NoobNo3/anyfile-desk/releases/latest
+    about: Grab the newest Windows Installer or Portable build before reporting an already-fixed issue.

@@ -17,6 +17,13 @@ vendor/bin/*.exe
 vendor/bin/*.dll
 vendor/bin/qpdf/
 
+# Local helper / one-click patch packs (never commit to GitHub)
+*.bat
+apply_*.ps1
+payload/
+AnyFileDesk_*Pack*.zip
+AnyFileDesk_*Fix*.zip
+
 # Local-only launch & release scratch files (kept private on your PC)
 MARKETING_KIT.md
 RELEASE_NOTES_*.md

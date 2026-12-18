@@ -1,0 +1,76 @@
+name: "🐛 Bug report"
+description: Something doesn't work as expected
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug! Please check the [existing issues](https://github.com/NoobNo3/anyfile-desk/issues) first.
+        Security problem? Don't open an issue. Use [private reporting](https://github.com/NoobNo3/anyfile-desk/security/advisories/new) instead.
+  - type: input
+    id: version
+    attributes:
+      label: AnyFile Desk version
+      description: You can find it in About AnyFile Desk, e.g. v1.1.4
+      placeholder: v1.1.4
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows 11
+        - Windows 10
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: install_type
+    attributes:
+      label: Installation type
+      options:
+        - Windows Installer (.exe)
+        - Portable (.zip)
+        - Running from source
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - PDF to Word (.docx)
+        - PDF Compression / Split / Rotate / Merge
+        - Document Conversion (DOCX, RTF, MD, HTML, EPUB)
+        - Video Conversion & Compression
+        - Audio Conversion & Compression
+        - Image Conversion & Compression (JPG, PNG, WebP, HEIC, AVIF)
+        - App Updater / Installer
+        - UI / Dark Mode / Layout
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+      placeholder: |
+        1. Drop a PDF file into AnyFile Desk
+        2. Select Convert PDF -> Editable Word (.docx)
+        3. Click Start Processing and open the output file
+    validations:
+      required: true
+  - type: input
+    id: file_type
+    attributes:
+      label: File type & size (for conversion problems)
+      description: Input format, output format, and approximate file size if you know them.
+      placeholder: PDF -> DOCX (2.5 MB), 4K HDR MP4 -> 10 MB MP4, iPhone HEIC -> JPG
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or error message
+      description: Drag screenshots here or paste the exact error message shown in AnyFile Desk.
+      placeholder: Leave a comment

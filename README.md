@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/AnyFileDesk.png" width="96" alt="AnyFile Desk Icon" />
+</p>
+
 <h1 align="center">AnyFile Desk</h1>
 
 <p align="center">
@@ -23,7 +27,7 @@
   <a href="#-download"><strong>Download</strong></a> &middot;
   <a href="#-features"><strong>Features</strong></a> &middot;
   <a href="https://github.com/NoobNo3/anyfile-desk/releases/latest"><strong>Latest Release</strong></a> &middot;
-  <a href="https://github.com/NoobNo3/anyfile-desk/issues/new"><strong>Report a Bug / Request a Feature</strong></a>
+  <a href="https://github.com/NoobNo3/anyfile-desk/issues/new/choose"><strong>Report a Bug / Request a Feature</strong></a>
 </p>
 
 <p align="center">
@@ -68,7 +72,7 @@ Click a direct link below or open the [latest release](https://github.com/NoobNo
 
 ## 🛠️ Building from source
 
-AnyFile Desk is built with **Python 3.12**, **PySide6**, **FFmpeg**, **qpdf**, and **PyInstaller**.
+AnyFile Desk is built with **Python 3.12**, **PySide6**, **FFmpeg**, **PyMuPDF**, **qpdf**, and **PyInstaller**.
 
 ```powershell
 # 1. Clone the repository
@@ -83,16 +87,16 @@ pip install --no-deps "pdf2docx>=0.5.13"
 ./scripts/fetch_engines.ps1
 
 # 4. Run in development mode
-./RUN_APP.bat
+python -m src.main
 ```
 
-To build the standalone Windows Installer (`.exe`) and Portable archive (`.zip`), run `./BUILD_INSTALLER.bat`.
+To build the standalone Windows Installer (`.exe`), run `./scripts/build_all.ps1`.
 
 ---
 
 ## 💬 Community & Policies
 
-* 🐛 **Bug reports & feature ideas:** [Open an issue](https://github.com/NoobNo3/anyfile-desk/issues/new)
+* 🐛 **Bug reports & feature ideas:** [Open an issue](https://github.com/NoobNo3/anyfile-desk/issues/new/choose)
 * 🤝 **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md)
 * 📜 **Code of Conduct:** See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 * ♿ **Accessibility:** See [ACCESSIBILITY.md](ACCESSIBILITY.md)

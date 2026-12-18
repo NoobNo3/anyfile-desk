@@ -1,0 +1,28 @@
+name: "💡 Feature request"
+description: Suggest an idea or improvement
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for your idea! Suggestions that fit AnyFile Desk's fast, offline-first design have the best chance.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      placeholder: |
+        When I convert a batch of files, I always have to...
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: What would you like to happen?
+      placeholder: Leave a comment
+    validations:
+      required: true
+  - type: input
+    id: formats
+    attributes:
+      label: File formats involved (optional)
+      placeholder: e.g. PDF, DOCX, MP4, HEIC, AVIF, OPUS
