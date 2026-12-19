@@ -46,8 +46,8 @@ Click a direct link below or open the [latest release](https://github.com/NoobNo
 <!-- DOWNLOAD_TABLE_START -->
 | Operating system | File | Notes |
 | :--- | :--- | :--- |
-| 🪟 **Windows 10 / 11 (Installer)** | [`AnyFileDesk-Installer-v1.1.5-x64.exe`](https://github.com/NoobNo3/anyfile-desk/releases/download/v1.1.5/AnyFileDesk-Installer-v1.1.5-x64.exe) (107.5 MB) | Recommended solid-compressed offline installer with all engines, Start Menu & desktop shortcut |
-| 📦 **Windows 10 / 11 (Portable)** | [`AnyFileDesk-Portable-v1.1.5-x64.zip`](https://github.com/NoobNo3/anyfile-desk/releases/download/v1.1.5/AnyFileDesk-Portable-v1.1.5-x64.zip) (164.0 MB) | Unzip and run — no installation needed; keeps settings next to it |
+| 🪟 **Windows 10 / 11 (Installer)** | [`AnyFileDesk-Installer-v1.1.6-x64.exe`](https://github.com/NoobNo3/anyfile-desk/releases/download/v1.1.6/AnyFileDesk-Installer-v1.1.6-x64.exe) (107.5 MB) | Recommended solid-compressed offline installer with all engines, Start Menu & desktop shortcut |
+| 📦 **Windows 10 / 11 (Portable)** | [`AnyFileDesk-Portable-v1.1.6-x64.zip`](https://github.com/NoobNo3/anyfile-desk/releases/download/v1.1.6/AnyFileDesk-Portable-v1.1.6-x64.zip) (164.1 MB) | Unzip and run — no installation needed; keeps settings next to it |
 <!-- DOWNLOAD_TABLE_END -->
 
 > [!TIP]
