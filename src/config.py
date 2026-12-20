@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 APP_NAME = "AnyFile Desk"
-APP_VERSION = "1.1.6"
+APP_VERSION = "1.1.7"
 APP_TAGLINE = "Convert & compress any file — video, audio, images, PDFs & documents"
 APP_ID = "AnyFileDesk"
 APP_LICENSE = "GNU AGPL v3.0"
@@ -230,6 +230,7 @@ def format_bytes(num_bytes: int | float) -> str:
             return f"{size:.2f} {unit}" if unit in ("MB", "GB") else f"{size:.1f} {unit}"
         size /= 1024.0
     return f"{size:.2f} GB"
+
 
 
 
