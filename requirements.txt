@@ -12,5 +12,5 @@ opencv-python-headless>=5.1.0.95,<6
 fire>=0.7.1
 mammoth>=1.8.0
 markdown>=3.11.4
-pywin32>=306; sys_platform == "win32"
+pywin32>=312; sys_platform == "win32"
 pyinstaller>=6.22.3
